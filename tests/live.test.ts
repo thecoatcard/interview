@@ -1,0 +1,268 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  GeminiLiveService,
+  type LiveEvents,
+} from "../src/services/gemini/live-session";
+import { TranscriptNormalizer } from "../src/services/gemini/transcript-normalizer";
+import type {
+  LiveCallbacks,
+  LiveConnection,
+  LiveConnector,
+} from "../src/services/gemini/live-transport";
+import { GeminiError } from "../src/services/gemini/errors";
+import { GeminiAnswerService } from "../src/services/gemini/answers";
+import type { GenerateContentResponse } from "@google/genai";
+
+const events = (): LiveEvents => ({
+  status: vi.fn(),
+  transcript: vi.fn(),
+  question: vi.fn(),
+  output: vi.fn(),
+  audio: vi.fn(),
+  error: vi.fn(),
+  gap: vi.fn(),
+});
+function fixture() {
+  let callbacks!: LiveCallbacks;
+  const connection: LiveConnection = {
+    sendAudio: vi.fn(async () => true),
+    endAudio: vi.fn(),
+    sendText: vi.fn(),
+    close: vi.fn(),
+  };
+  const connector = vi.fn<LiveConnector>(async (_model, _key, _config, cb) => {
+    callbacks = cb;
+    return connection;
+  });
+  const live = new GeminiLiveService(connector);
+  const received = events();
+  return { live, connector, connection, received, callbacks: () => callbacks };
+}
+describe("persistent Live service (mocked SDK transport)", () => {
+  it("selects the exact Live model, audio modality, input/output transcription and semantic question tool", async () => {
+    const f = fixture();
+    await f.live.start("gemini-3.8-live", "key", "session", f.received);
+    expect(f.connector.mock.calls[0][0]).toBe("gemini-3.8-live");
+    expect(f.connector.mock.calls[0][2]).toMatchObject({
+      responseModalities: ["AUDIO"],
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      sessionResumption: {},
+    });
+    expect(f.connector.mock.calls[0][2].thinkingConfig).toBeUndefined();
+    await f.live.sendAudio("AAAA");
+    await f.live.sendAudio("BBBB");
+    expect(f.connector).toHaveBeenCalledTimes(1);
+    expect(f.connection.sendAudio).toHaveBeenCalledTimes(2);
+    f.live.stop();
+    expect(f.connection.close).toHaveBeenCalled();
+    expect(await f.live.sendAudio("AAAA")).toBe(false);
+  });
+  it("updates interim/final input, handles output audio separately and processes all fields in one event", async () => {
+    const f = fixture();
+    await f.live.start("gemini-3.8-live", "key", "session", f.received);
+    f.callbacks().message({
+      serverContent: {
+        inputTranscription: { text: "What is a queue?", finished: true },
+        outputTranscription: { text: "Acknowledged." },
+        modelTurn: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: "audio/pcm;rate=24000",
+                data: "QUJDRA==",
+              },
+            },
+          ],
+        },
+      },
+      toolCall: {
+        functionCalls: [
+          {
+            id: "1",
+            name: "report_question",
+            args: { question: "What is a queue?" },
+          },
+        ],
+      },
+    } as never);
+    expect(f.received.transcript).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "What is a queue?", final: true }),
+    );
+    expect(f.received.output).toHaveBeenCalledWith("Acknowledged.");
+    expect(f.received.audio).toHaveBeenCalled();
+    expect(f.received.question).toHaveBeenCalledWith("What is a queue?");
+    expect(
+      JSON.stringify(vi.mocked(f.received.transcript).mock.calls),
+    ).not.toContain("QUJDRA");
+    f.live.stop();
+  });
+  it("does not treat an audio turn completion as a transcript", async () => {
+    const f = fixture();
+    await f.live.start("gemini-3.8-live", "key", "session", f.received);
+    f.callbacks().message({
+      serverContent: {
+        turnComplete: true,
+        modelTurn: {
+          parts: [{ inlineData: { data: "AAAA", mimeType: "audio/pcm" } }],
+        },
+      },
+    } as never);
+    expect(f.received.transcript).not.toHaveBeenCalled();
+    expect(f.received.question).not.toHaveBeenCalled();
+    f.live.stop();
+  });
+  it("debounces actual input text when finished is absent and drops late callbacks after Stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      await f.live.start("gemini-3.8-live", "key", "session", f.received, 800);
+      const old = f.callbacks();
+      old.message({
+        serverContent: { inputTranscription: { text: "Explain a queue." } },
+      } as never);
+      expect(f.received.transcript).toHaveBeenLastCalledWith(
+        expect.objectContaining({ final: false }),
+      );
+      await vi.advanceTimersByTimeAsync(800);
+      expect(f.received.transcript).toHaveBeenLastCalledWith(
+        expect.objectContaining({ final: true }),
+      );
+      f.live.stop();
+      vi.mocked(f.received.transcript).mockClear();
+      old.message({
+        serverContent: {
+          inputTranscription: { text: "stale", finished: true },
+        },
+      } as never);
+      expect(f.received.transcript).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("resumes a safe handle after disconnect and never replays audio", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      await f.live.start("gemini-3.8-live", "key", "session", f.received);
+      f.callbacks().message({
+        sessionResumptionUpdate: {
+          resumable: true,
+          newHandle: "resume-handle",
+        },
+      } as never);
+      f.callbacks().closed(new GeminiError("NETWORK", "disconnected", true));
+      expect(f.received.status).toHaveBeenLastCalledWith("RECONNECTING");
+      expect(await f.live.sendAudio("AAAA")).toBe(false);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(f.connector).toHaveBeenCalledTimes(2);
+      expect(f.connector.mock.calls[1][2].sessionResumption).toEqual({
+        handle: "resume-handle",
+      });
+      expect(f.connection.sendAudio).not.toHaveBeenCalled();
+      f.live.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("caps reconnect attempts and does not retry permission errors", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      await f.live.start("gemini-3.8-live", "key", "session", f.received);
+      for (let i = 0; i < 4; i++) {
+        f.callbacks().closed(new GeminiError("NETWORK", "disconnected", true));
+        await vi.advanceTimersByTimeAsync(500 * 2 ** i);
+      }
+      expect(f.connector).toHaveBeenCalledTimes(4);
+      expect(f.received.status).toHaveBeenLastCalledWith("ERROR");
+      f.live.stop();
+      const g = fixture();
+      await g.live.start("gemini-3.8-live", "key", "session", g.received);
+      g.callbacks().closed(new GeminiError("PERMISSION", "denied"));
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(g.connector).toHaveBeenCalledTimes(1);
+      g.live.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("closes a connection whose handshake finishes after cancellation", async () => {
+    let finish!: (connection: LiveConnection) => void;
+    const f = fixture();
+    const connector: LiveConnector = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const live = new GeminiLiveService(connector);
+    const opening = live.start("gemini-3.8-live", "key", "session", f.received);
+    live.stop();
+    finish(f.connection);
+    await opening;
+    expect(f.connection.close).toHaveBeenCalled();
+    expect(f.received.status).toHaveBeenLastCalledWith("DISCONNECTED");
+  });
+});
+describe("transcript normalization", () => {
+  it("accumulates incremental speech, preserves identity and only trusts provided speaker labels", () => {
+    const emit = vi.fn();
+    const n = new TranscriptNormalizer("session", emit);
+    n.input({ text: "What is" });
+    n.input({ text: " a queue?", finished: true, speakerLabel: "spk_1" });
+    expect(emit.mock.calls[0][0].id).toBe(emit.mock.calls[1][0].id);
+    expect(emit.mock.calls[1][0]).toMatchObject({
+      text: "What is a queue?",
+      final: true,
+      speaker: "spk_1",
+    });
+    const other = vi.fn();
+    const m = new TranscriptNormalizer("s", other);
+    m.input({ text: "Hi", finished: true });
+    expect(other.mock.calls[0][0].speaker).toBeUndefined();
+  });
+});
+describe("automatic answer SDK integration", () => {
+  it("uses Flash Lite with schema validation and cancellation", async () => {
+    const answer = {
+      question: "What is a queue?",
+      category: "technical",
+      answer: "FIFO storage.",
+      keyPoints: [],
+      code: null,
+      language: null,
+      timeComplexity: null,
+      spaceComplexity: null,
+      edgeCases: [],
+      clarifyingNotes: null,
+      status: "success",
+    };
+    const generate = vi.fn(
+      async () => ({ text: JSON.stringify(answer) }) as GenerateContentResponse,
+    );
+    const service = new GeminiAnswerService(() => "key", generate);
+    expect(
+      (
+        await service.answer(
+          "gemini-3.5-flash-lite",
+          answer.question,
+          "{}",
+          "",
+          new AbortController().signal,
+        )
+      ).answer,
+    ).toBe("FIFO storage.");
+    expect(generate.mock.calls[0]).toBeDefined();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      service.answer(
+        "gemini-3.5-flash-lite",
+        answer.question,
+        "{}",
+        "",
+        controller.signal,
+      ),
+    ).rejects.toBeDefined();
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+});

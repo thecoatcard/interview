@@ -1,0 +1,159 @@
+# Interview Copilot
+
+Electron + React + TypeScript interview practice assistant with **Gemini Live for audio** and **direct Gemini REST calls for manual chat**. Privileged requests and credentials stay in the main process or its dedicated audio worker.
+
+## Run
+
+Requirements: Node.js 24 LTS, npm, and a Gemini API key with access to the selected models. Windows 10/11 is the implemented system-loopback platform. macOS/Linux system-audio adapters are not implemented; microphone input exists but has not been verified on those platforms.
+
+```powershell
+npm ci
+npm run dev
+```
+
+Production and packaging:
+
+```powershell
+npm run build
+npm start
+npm run package
+npm run package:win
+```
+
+The unpacked app and NSIS installer go to `release/`. The installer is unsigned; production distribution requires your signing certificate and application icon. SQLite WASM is copied as a resource, and the Live worker is unpacked from ASAR so it can start in a packaged app.
+
+## Credentials and models
+
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, or use Settings → Import API key to select a local `.txt`/`.env` key file. The main process reads and encrypts the key with Electron safeStorage (Windows DPAPI). The UI never receives it. Delete the original plaintext import file after import. Environment credentials take precedence; restart after changing environment configuration.
+
+| Variable | Default | Usage |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | empty | Main/worker credential only |
+| `GEMINI_TEXT_MODEL` | `gemini-3.5-flash-lite` | REST chat and SDK answer generation |
+| `GEMINI_LIVE_MODEL` | `gemini-3.8-live` | Persistent Live audio session |
+
+Saved Settings override model defaults. Older clip-based settings migrate to the new Live default; the old `GEMINI_AUDIO_MODEL` variable is no longer used. No model is silently substituted. Live setup failures report missing access, authentication/permission failures, rate limits or network problems using controlled messages without raw provider bodies or secrets.
+
+Settings provides **Test REST chat** and **Test Live connection**. Each makes a real, potentially billable request; the Live test completes setup and closes without recording devices. A saved key alone is not proof of connectivity. OS-encrypted storage cannot protect credentials from an attacker running as the same user or a compromised desktop process. Secure import is refused when OS encryption is unavailable; use an environment variable instead.
+
+## Actual AI pipeline
+
+1. The user clicks Start capture; no extra app permission checkbox or confirmation is required.
+2. `GeminiLiveService` opens an authenticated, persistent `gemini-3.8-live` connection through the **official `@google/genai` SDK**, isolated in a Node worker. Capture begins after the SDK confirms setup.
+3. Windows loopback and/or optional microphone streams feed Chromium's audio engine, which actually resamples to **16 kHz mono**. An AudioWorklet mixes channels and emits **100 ms raw PCM16 little-endian chunks**. No WAV headers or long-running audio streams are sent to a text-generation endpoint.
+4. PCM chunks travel through validated IPC and the worker to `sendRealtimeInput({audio:{mimeType:'audio/pcm;rate=16000', data}})` on the existing connection. Silence is retained for server VAD. There is no reconnect per chunk.
+5. Input transcription events update interim segments and finalize on `finished` or a configurable text debounce. Speaker labels are retained only if the API supplies them. The normalizer never turns audio bytes into text and never treats an audio turn boundary alone as a transcript.
+6. Live's `report_question` function call supplies semantic completion evidence. A dedicated detector also processes finalized input, classifies and deduplicates questions, and routes them to the answer service. Ordinary statements/interim updates do not trigger answers. Detection can still miss or misclassify a question; manual submission is available.
+7. `GeminiAnswerService` uses the **Google SDK with `gemini-3.5-flash-lite`** for concise, context-selected, Zod-validated structured answers. Behavioral context, code, language, complexity and edge cases are rendered where appropriate. This ordinary text-generation SDK request is separate from the Live connection.
+8. **Manual chat alone uses direct REST** (`streamGenerateContent?alt=sse`), with the key in a main-process header. It works while audio is stopped. The REST health check uses the same chat path. There is no REST audio transcription fallback.
+
+Live is configured with the supported **AUDIO response modality** and both `inputAudioTranscription` and `outputAudioTranscription`; it does not request unsupported text-only Live output. Generated audio is counted and discarded, never played back into capture, stored or decoded as interview answers. Output transcription is shown separately from interviewer input. Interview answers are generated from actual input transcripts/questions by the text model.
+
+## Reliability and audio limitations
+
+- Actual connection states are visible: disconnected, connecting, connected, reconnecting and error.
+- Session-resumption handles stay in worker/main memory only. GoAway/disconnects use at most three consecutive retries with bounded exponential backoff; retry count resets after a stable connection. Authentication/permission/model failures are not blindly retried. Resumability is honored only when the server supplies a valid handle.
+- During reconnect, fresh audio is dropped with a visible gap indication. Audio is not replayed; this avoids stale or duplicate speech. If no resumable handle exists, a new session loses the interrupted Live context.
+- Application queues are bounded to one pending audio IPC/worker acknowledgement at a time. Busy chunks are dropped; no unbounded application audio queue is built. The SDK owns its WebSocket buffering and does not expose network buffer depth. A stalled worker acknowledgement closes/reconnects the transport.
+- Live setup has a 15-second timeout. Stop/timeout terminates the worker, including sockets stuck during SDK setup. Stop also closes media tracks, AudioContext, worklet, reconnect timers and active automatic generation. Stale callbacks cannot replace later answers.
+- Pause disables audio tracks and sends the supported `audioStreamEnd` message while keeping the Live connection. Resume reopens the audio stream on that connection. Manual chat has independent cancellation.
+- SDK answer generation has a 60-second total timeout, one format-recovery attempt and at most two transient retries (four calls total). REST chat has a 60-second timeout and bounded 429/5xx retries. Obsolete work is cancelled.
+
+Windows loopback captures **all audible applications**, not individual Zoom/Teams/Chrome processes. A selected screen supplies Chromium's required capture source; its video track is disabled and never encoded, transmitted or saved. Per-app isolation is unavailable. Real audio drivers, OS permissions, remote desktops and protected content can affect capture. Chrome, Zoom and Teams capture have **not** been individually verified. Neither physical microphone capture nor macOS/Linux system capture is certified by the synthetic tests.
+
+## Desktop and context features
+
+- Dashboard, interview screen, separate floating panel, manual chat, profile/context, Settings and searchable retained-session history.
+- Code highlighting, copy code/full answer, regenerate, simplify, optimize, change code language, complexity and edge-case display. Generated code is never executed.
+- Profile fields for role, resume, skills, projects, achievements, job description, style, preferred languages and instructions. Context selection avoids sending the full profile/history for every question. Resume import supports `.txt` and `.md`; paste extracted text for PDF/DOCX.
+- Always-on-top, compact/expanded floating layout, opacity, remembered window bounds clamped to connected screens, and configurable shortcuts with registration failure reporting.
+- Closing the main window during capture hides it and opens the floating controls. The floating panel can reopen the workspace; closing it when the main window is hidden restores the main window so capture controls remain available.
+
+| Action | Default Windows shortcut |
+| --- | --- |
+| Show/hide floating panel | Ctrl+Shift+Space |
+| Pause/resume capture | Ctrl+Shift+P |
+| Open manual chat | Ctrl+Shift+J |
+| Copy latest answer | Ctrl+Shift+C |
+
+Change or disable conflicting shortcuts in Settings. Use the title bar to drag windows. Stop capture before changing Settings.
+
+## Automatic answer recovery and screen protection
+
+Version 0.1.3 fixes strict response-format failures. The model generates substantive answer fields; the app supplies the original question and successful status itself. Missing optional metadata receives safe defaults, recognized category aliases are canonicalized, and complete JSON wrapped in a Markdown fence is accepted. Missing or wrongly typed substantive content is never invented locally.
+
+Malformed JSON/schema failures receive one automatic repair request with the same question/context and field-level guidance. Token-limit responses receive a larger-budget, complete-answer retry, increasing the output cap from 8,192 to 16,384 tokens. At most four SDK requests are made, including two transient HTTP retries and one format repair, within a 60-second total timeout. Cancellation applies to recovery. Blocked responses and authentication failures are not repeatedly retried. Persistent invalid/truncated responses produce an actionable error. Diagnostics record recovery event names without raw response contents.
+
+**Screen capture protection is always requested for every application-owned BrowserWindow on Windows/macOS**, before it can be shown. This includes the main window, every page in it, floating panels and future auxiliary windows. The renderer cannot disable it. Real Electron tests verify the native protection flag on the main and floating windows.
+
+This is OS-backed protection, not a universal invisibility guarantee. On Windows 10 version 2004 and later, Electron uses WDA_EXCLUDEFROMCAPTURE; older Windows builds may show a black rectangle. macOS ScreenCaptureKit applications may ignore the restriction. Linux protection is unsupported. OS-owned dialogs are outside the app's window policy, and capture methods that ignore OS protection can still show content. Actual Zoom/Teams/Chrome sharing exclusion is not certified by the flag check; verify your sharing preview. See the [Electron content-protection documentation](https://www.electronjs.org/docs/latest/api/browser-window#winsetcontentprotectionenable-macos-windows).
+
+The billable check `node scripts/check-answer-recovery.mjs` simulates a malformed first response, verifies repair through the real Gemini API, and checks a real structured coding answer. Boolean-only results are saved to `verification/answer-recovery-check.json`. It does not send device audio or print answers, provider bodies or keys.
+
+## Remembered question and follow-ups
+
+The last asked question is shared across interview answers, manual REST chat, and the floating panel. Manual chat attaches this context by default. The bounded memory keeps the latest three questions/answers, the latest completed code solution within those exchanges, and six recent contextual chat messages. Prompts shorten older content and limit code to 16,000 characters; truncated code is explicitly marked. This helps requests such as “explain that”, “give an example”, “optimize it”, or “what about its complexity?” resolve to the relevant answer instead of an empty/new topic.
+
+Stop and starting another audio session preserve this reference context. A newly connected Live session receives the last question and a short previous-answer reference so it can understand short follow-ups too. A new pending question is recorded immediately; a cancelled/failed generation is not presented as a completed answer, and stale responses cannot restore cleared context.
+
+For persistence across app restarts, enable **Settings → Save question context and interview history locally across restarts**. With retention off, context stays in memory and is lost on exit. Turning retention off removes the saved context snapshot while retaining the current in-memory reference. The manual chat banner shows the remembered question and whether it is memory-only or saved. Uncheck **Use remembered question and interview context** for an unrelated chat. Clear conversation removes remembered chat excerpts while keeping the interview question; **Clear remembered context** removes the question reference and associated chat. Clearing all history also removes the saved context snapshot.
+
+Version 0.1.2 adds these features. Automated tests verify code context, pending/cancelled work, privacy defaults, SQLite reopen, context opt-out, and deletion. The real Electron test additionally follows up in REST chat after a Live question, enables retention, restarts the app, checks the restored context without starting capture, and clears it.
+
+## Privacy and persistence
+
+Capture starts only when the user clicks Start capture. The app automatically grants its own scoped microphone/display-capture requests during that session; Windows or other OS privacy restrictions still apply. A visible indicator and Stop/Pause controls remain available. Use this app for practice and situations where assistance and conversation capture are permitted.
+
+Raw audio stays in memory and is not intentionally saved. History retention is **off by default**. When enabled, questions, answers and transcripts are saved locally. Disabling retention does not remove existing history; use History → Clear all history. Delete saved profiles/resume text from Profile. The full manual chat view is memory-only; with retention enabled, up to six shortened contextual follow-up messages are saved with the remembered question.
+
+SQLite is stored in Electron's per-user `userData/copilot.db` directory (normally `%APPDATA%/interview-copilot/` on Windows). Profiles/history are **plaintext local data**; the API key is OS-encrypted. Writes use a temporary file and atomic rename, with SQLite secure deletion enabled. Interrupted sessions stay marked interrupted; capture never resumes automatically after app restart. The current UI transcript is bounded to 40 segments; session history retains at most 2,000 transcript segments and displays the newest 100 sessions.
+
+Streamed audio, selected profile excerpts and messages are processed by Google Gemini under its [API terms](https://ai.google.dev/gemini-api/terms) and [data policies](https://ai.google.dev/gemini-api/docs/usage-policies). Diagnostics contain timings/state only, without keys, raw audio or private transcripts. Resumption handles are not logged or persisted.
+
+The renderer uses context isolation, sandboxing, no Node integration and explicit validated IPC. Sender/frame identity is checked. Remote navigation, webviews and new windows are denied. Production scripts are self-only under CSP; development permits the local React refresh preamble. Permanent credentials never enter renderer state or Vite variables.
+
+## Testing and verification
+
+```powershell
+npm test
+npm run lint
+npm run typecheck
+npm run test:e2e
+```
+
+Unit/integration/component tests mock the Live transport, SDK answer calls and REST chat requests. They cover modality/model selection, interim/final normalization, input/output separation, question deduplication, session lifecycle, SDK schema validation, cancellation, safe resumption, bounded reconnects, invalid input and SQLite persistence. AudioWorklet tests verify real 100 ms chunking, channel mixing, silence and buffer resets.
+
+The default Electron suite verifies startup, navigation, missing-key errors, persistence after restart and floating controls with isolated temporary user data. Real Live microphone-lifecycle testing is **opt-in** and uses a synthetic silent MediaStream rather than any physical microphone:
+
+```powershell
+$env:COPILOT_LIVE_E2E='1'
+npm run test:e2e
+```
+
+With a configured key, the opt-in test establishes an actual Live connection, starts the real AudioWorklet, checks Pause/Resume and verifies the synthetic track is ended on Stop. Without the flag, it is skipped so ordinary tests do not incur API charges. Screenshots go to `test-results/`.
+
+Explicit, small, billable API checks:
+
+```powershell
+npm run build:desktop
+./scripts/synthesize-test-question.ps1
+node scripts/check-live.mjs
+node scripts/check-gemini.mjs
+```
+
+The synthesis script generates the known phrase “What is a hash map?” to `tests/fixtures/live-question.wav` using Windows text-to-speech **without using a speaker or microphone**. The Live check sends the fixture as paced raw PCM chunks and verifies setup, matching input transcription, finalization, matching semantic question, a Flash Lite structured answer, separate output transcription/audio, and closure. It saves boolean-only results to `verification/live-api-check.json`; it does not print keys, raw audio, provider bodies or transcript contents. The chat check uses REST and prints pass/fail only.
+
+On **26 October 2026**, the real `gemini-3.8-live` check passed all of those assertions using the configured local key. All 84 unit/integration/component tests and all four real Electron acceptance scenarios passed, including opt-in Live capture lifecycle and the complete known-speech → Live transcription → detected question → displayed SDK answer flow. This verifies the API integration with synthetic input; it does not establish physical system-audio capture, arbitrary conversation accuracy, guaranteed latency, or Chrome/Zoom/Teams compatibility.
+
+## Architecture and official references
+
+- `src/main/`: windows, permissions, validated IPC, encrypted key import, shared controller, SQLite persistence.
+- `src/preload/`: narrow sandbox-compatible bridge.
+- `src/services/gemini/`: SDK Live worker/transport/session manager, transcription normalizer, SDK answer service and REST-only manual chat.
+- `src/services/audio/` + `public/audio-worklet.js`: capture lifecycle, actual resampling via Chromium and PCM preparation.
+- `src/services/interview/`: normalization, question detection/deduplication and context selection.
+- `src/renderer/`: React UI, safe Markdown and lazy code highlighting.
+
+References checked during implementation: [Live model](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-live), [SDK quickstart](https://ai.google.dev/gemini-api/docs/live-api/get-started-sdk), [Live audio/transcription capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities), [session resumption](https://ai.google.dev/gemini-api/docs/live-api/session-management), [Flash Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), [REST generation](https://ai.google.dev/api/generate-content), and [Electron capture](https://www.electronjs.org/docs/latest/api/desktop-capturer).
+
+Version 0.1.1 removes the redundant capture-consent checkbox and fixes the app rejecting Electron's separate `display-capture` permission. Clicking Start capture authorizes the app's scoped capture request; capture never starts automatically. The permission policy still denies requests from other windows/frames, webcam requests and unrelated capabilities. A native Chromium fake-microphone acceptance test exercises the actual Electron permission handler without recording a physical device. OS privacy restrictions remain enforced.

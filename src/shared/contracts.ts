@@ -1,0 +1,198 @@
+import { z } from "zod";
+const text = z.string().max(30000);
+export const modelId = z
+  .string()
+  .regex(/^gemini-[a-zA-Z0-9.\-]+$/)
+  .max(100);
+export const profileSchema = z.object({
+  name: text.default(""),
+  role: text.default(""),
+  company: text.default(""),
+  experience: text.default(""),
+  skills: text.default(""),
+  resume: text.default(""),
+  jobDescription: text.default(""),
+  projects: text.default(""),
+  achievements: text.default(""),
+  instructions: text.default(""),
+  notes: text.default(""),
+  language: z.string().max(100).default("English"),
+  programmingLanguage: z.string().max(100).default("TypeScript"),
+  style: z
+    .enum(["Conversational", "Structured", "Detailed"])
+    .default("Conversational"),
+  length: z.enum(["Short", "Balanced", "Detailed"]).default("Balanced"),
+});
+export type Profile = z.infer<typeof profileSchema>;
+export const settingsSchema = z.object({
+  textModel: modelId.default("gemini-3.5-flash-lite"),
+  liveModel: modelId.default("gemini-3.8-live"),
+  retainHistory: z.boolean().default(false),
+  alwaysOnTop: z.boolean().default(true),
+  opacity: z.number().min(0.4).max(1).default(1),
+  questionDebounceMs: z.number().int().min(300).max(2000).default(800),
+  shortcuts: z
+    .object({
+      toggle: z.string().max(80),
+      pause: z.string().max(80),
+      chat: z.string().max(80),
+      copy: z.string().max(80),
+    })
+    .default({
+      toggle: "CommandOrControl+Shift+Space",
+      pause: "CommandOrControl+Shift+P",
+      chat: "CommandOrControl+Shift+J",
+      copy: "CommandOrControl+Shift+C",
+    }),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+export const categorySchema = z.enum([
+  "technical",
+  "coding",
+  "system-design",
+  "behavioral",
+  "clarification",
+  "general",
+]);
+export const answerSchema = z.object({
+  question: z.string().min(1).max(6000),
+  category: categorySchema,
+  answer: z.string().min(1).max(30000),
+  keyPoints: z.array(z.string().max(2000)).max(12),
+  code: z.string().max(30000).nullable(),
+  language: z.string().max(100).nullable(),
+  timeComplexity: z.string().max(500).nullable(),
+  spaceComplexity: z.string().max(500).nullable(),
+  edgeCases: z.array(z.string().max(1000)).max(12),
+  clarifyingNotes: z.string().max(3000).nullable(),
+  status: z.literal("success"),
+});
+export type Answer = z.infer<typeof answerSchema>;
+export const conversationContextSchema = z.object({
+  version: z.literal(1),
+  updatedAt: z.number(),
+  exchanges: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        sessionId: z.string().uuid().nullable(),
+        question: z.string().min(2).max(6000),
+        answer: answerSchema.nullable(),
+        askedAt: z.number(),
+      }),
+    )
+    .max(3),
+  followUps: z
+    .array(
+      z.object({ role: z.enum(["user", "model"]), text: z.string().max(6000) }),
+    )
+    .max(6),
+});
+export type ConversationContext = z.infer<typeof conversationContextSchema>;
+export const answerRequestSchema = z.object({
+  question: z.string().trim().min(2).max(6000),
+  instruction: z.string().max(1000).optional(),
+});
+export const chatRequestSchema = z.object({
+  message: z.string().trim().min(1).max(12000),
+  useContext: z.boolean().default(true),
+});
+export const audioSchema = z.object({
+  data: z
+    .string()
+    .min(4)
+    .max(12800)
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+  sessionId: z.string().uuid(),
+  sequence: z.number().int().min(0),
+});
+export type Segment = {
+  id: string;
+  sessionId: string;
+  timestamp: number;
+  text: string;
+  final: boolean;
+  speaker?: string;
+};
+export type ChatMessage = { role: "user" | "model"; text: string };
+export type CaptureStatus =
+  "STOPPED" | "STARTING" | "CAPTURING" | "PAUSED" | "ERROR";
+export type QuestionState =
+  | "IDLE"
+  | "TRANSCRIBING"
+  | "POSSIBLE_QUESTION"
+  | "QUESTION_CONFIRMED"
+  | "GENERATING_ANSWER"
+  | "ANSWER_READY"
+  | "ERROR";
+export type SessionRecord = {
+  id: string;
+  started: number;
+  ended: number | null;
+  answers: Answer[];
+  transcripts: Segment[];
+};
+export type AppState = {
+  profile: Profile;
+  settings: Settings;
+  hasKey: boolean;
+  keySource: "environment" | "encrypted" | "none";
+  platform: string;
+  capture: CaptureStatus;
+  liveStatus:
+    "DISCONNECTED" | "CONNECTING" | "CONNECTED" | "RECONNECTING" | "ERROR";
+  liveOutputText: string;
+  sessionId: string | null;
+  questionState: QuestionState;
+  conversationContext: ConversationContext;
+  transcripts: Segment[];
+  answer: Answer | null;
+  question: string;
+  answerBusy: boolean;
+  chat: ChatMessage[];
+  chatBusy: boolean;
+  error: string | null;
+  diagnostics: { event: string; timestamp: number; durationMs?: number }[];
+};
+export type Command =
+  | { type: "profile"; value: Profile }
+  | { type: "settings"; value: Settings }
+  | { type: "importKey" }
+  | { type: "removeKey" }
+  | { type: "health" }
+  | { type: "liveHealth" }
+  | { type: "answer"; value: z.infer<typeof answerRequestSchema> }
+  | { type: "cancelAnswer" }
+  | { type: "chat"; value: z.infer<typeof chatRequestSchema> }
+  | { type: "cancelChat" }
+  | { type: "clearChat" }
+  | { type: "clearContext" }
+  | { type: "start" }
+  | { type: "captureStatus"; value: CaptureStatus }
+  | { type: "stop" }
+  | { type: "pause" }
+  | { type: "audio"; value: z.infer<typeof audioSchema> }
+  | { type: "sources" }
+  | { type: "selectSource"; value: string }
+  | { type: "history" }
+  | { type: "deleteSession"; value: string }
+  | { type: "clearHistory" }
+  | { type: "float" }
+  | { type: "workspace" }
+  | { type: "importResume" }
+  | { type: "resetProfile" }
+  | { type: "window"; value: "minimize" | "close" | "compact" }
+  | { type: "copy"; value: string };
+export type Result<T = unknown> =
+  { ok: true; value: T } | { ok: false; error: string };
+export type Bridge = {
+  state: () => Promise<AppState>;
+  command: <T = unknown>(command: Command) => Promise<Result<T>>;
+  onState: (cb: (state: AppState) => void) => () => void;
+  onAction: (cb: (action: string) => void) => () => void;
+};
+declare global {
+  interface Window {
+    copilot: Bridge;
+  }
+}
