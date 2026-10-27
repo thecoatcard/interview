@@ -98,6 +98,10 @@ export function contextForPrompt(context: ConversationContext) {
       answer: entry.answer
         ? {
             category: entry.answer.category,
+            codeExplanation:
+              index === lastAnswered
+                ? entry.answer.codeExplanation?.slice(0, 6000)
+                : undefined,
             answer: entry.answer.answer.slice(
               0,
               index === lastAnswered ? 4000 : 1200,
@@ -115,6 +119,19 @@ export function contextForPrompt(context: ConversationContext) {
             language: entry.answer.language,
             timeComplexity: entry.answer.timeComplexity,
             spaceComplexity: entry.answer.spaceComplexity,
+            codeVerification: entry.answer.codeVerification
+              ? {
+                  status: entry.answer.codeVerification.status,
+                  executed: entry.answer.codeVerification.executed,
+                  failedTests: entry.answer.codeVerification.tests
+                    .filter((test) => !test.passed)
+                    .slice(0, 3),
+                  diagnostics: entry.answer.codeVerification.diagnostics.slice(
+                    0,
+                    3,
+                  ),
+                }
+              : undefined,
           }
         : null,
     })),

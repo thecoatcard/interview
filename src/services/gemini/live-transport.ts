@@ -1,10 +1,15 @@
 import { Worker } from "node:worker_threads";
-import type { LiveConnectConfig, LiveServerMessage } from "@google/genai";
+import type {
+  LiveConnectConfig,
+  LiveServerMessage,
+  FunctionResponse,
+} from "@google/genai";
 import { GeminiError, GeminiErrorHandler } from "./errors";
 export interface LiveConnection {
   sendAudio(data: string): Promise<boolean>;
   endAudio(): void;
   sendText(text: string): void;
+  sendToolResponse?(responses: FunctionResponse[]): void;
   close(): void;
 }
 export type LiveCallbacks = {
@@ -122,6 +127,10 @@ export function createSdkConnector(workerFile: string): LiveConnector {
             },
             sendText: (text) => {
               if (!disposed) worker.postMessage({ type: "text", text });
+            },
+            sendToolResponse: (responses) => {
+              if (!disposed)
+                worker.postMessage({ type: "toolResult", responses });
             },
             close: dispose,
           });

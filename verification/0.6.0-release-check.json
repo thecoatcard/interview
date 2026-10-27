@@ -1,0 +1,71 @@
+{
+  "version": "0.6.0",
+  "clientDate": "2026-10-27",
+  "syntheticDataOnly": true,
+  "unitTestsPassed": 190,
+  "fullDesktopScenariosPassed": 11,
+  "finalLayoutAndToolsRecheckPassed": 2,
+  "rendererMatchesBuild": true,
+  "packagedAgentChecks": {
+    "packagedMainMatchesBuild": true,
+    "packagedWorkerMatchesBuild": true,
+    "packagedWasmExecutes": true,
+    "packagedGuestHasNoHostApis": true,
+    "packagedTypeInspection": true
+  },
+  "packagedResumeChecks": {
+    "syntheticOnly": true,
+    "checks": {
+      "packagedParserMatchesBuild": true,
+      "txtParsesInPackagedWorker": true,
+      "mdParsesInPackagedWorker": true,
+      "docxParsesInPackagedWorker": true,
+      "pdfParsesInPackagedWorker": true
+    }
+  },
+  "codingChecks": {
+    "promptVersion": "2026-10-27.3",
+    "syntheticOnly": true,
+    "outcomes": [
+      {
+        "kind": "REST exact reported request, no resume",
+        "codeReturned": true,
+        "walkthroughReturned": true,
+        "noGenericFallback": true,
+        "language": "typescript",
+        "allExecutionCasesPass": true,
+        "elapsedMs": 4085,
+        "errorPresent": false
+      },
+      {
+        "kind": "REST with explicit active constraints and JSON review",
+        "codeReturned": true,
+        "walkthroughReturned": true,
+        "noGenericFallback": true,
+        "language": "typescript",
+        "allExecutionCasesPass": true,
+        "elapsedMs": 4341,
+        "errorPresent": false
+      },
+      {
+        "kind": "SDK answer path used by Live",
+        "codeReturned": true,
+        "walkthroughReturned": true,
+        "noGenericFallback": true,
+        "language": "TypeScript",
+        "allExecutionCasesPass": true,
+        "elapsedMs": 4760,
+        "errorPresent": false
+      }
+    ],
+    "explanationWorks": true
+  },
+  "installerSha256": "39b7f2d71f976402fa49f13fa2b3cb1646a16e355275e99c741ad88841c2ca4c",
+  "installerBytes": 162017569,
+  "limitations": [
+    "Unsigned installer.",
+    "Resume fields without source evidence stay empty; job description and answer preferences are preserved.",
+    "Code execution supports standalone synchronous JavaScript/TypeScript only.",
+    "Automated accessibility checks cover tested states, not full manual certification."
+  ]
+}

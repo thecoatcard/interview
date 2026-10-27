@@ -1,0 +1,44 @@
+{
+  "syntheticOnly": true,
+  "mode": "0.3.0 baseline",
+  "firstAnswerMs": 21822,
+  "answerReturned": true,
+  "firstVerificationStatus": "passed",
+  "generationRequestsBeforeReady": 1,
+  "auxiliaryRequestsStartedBeforeReady": 1,
+  "diagnostics": [
+    {
+      "event": "generation-started",
+      "timestamp": 1793036125612
+    },
+    {
+      "event": "answer-ready",
+      "timestamp": 1793036147433,
+      "durationMs": 21821
+    }
+  ],
+  "completeMs": 21825,
+  "finalVerification": {
+    "status": "passed",
+    "executed": true,
+    "runtime": "QuickJS WebAssembly; synchronous JS/TS only; 16 MB heap; 750 ms CPU deadline; no host access",
+    "tests": [
+      {
+        "name": "Normal positive number",
+        "passed": true,
+        "actual": "10"
+      },
+      {
+        "name": "Normal negative number",
+        "passed": true,
+        "actual": "-7"
+      },
+      {
+        "name": "Zero edge case",
+        "passed": true,
+        "actual": "0"
+      }
+    ],
+    "diagnostics": []
+  }
+}

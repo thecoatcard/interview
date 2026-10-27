@@ -1,0 +1,44 @@
+{
+  "syntheticOnly": true,
+  "checks": {
+    "answerReturned": true,
+    "focusedBullets": true,
+    "concise": true,
+    "noCannedIntro": true,
+    "restFollowUpWorks": true
+  },
+  "words": 72,
+  "bullets": 3,
+  "answer": "* Hash maps primarily handle collisions using separate chaining, where each bucket stores a linked list or tree of entries sharing the same hash.\n* For example, if two keys hash to index 3, both are stored in that bucket's list, and a lookup traverses the list to find the matching key.\n* The main tradeoff is space efficiency versus worst-case performance, as heavy clustering degrades time complexity from O(1) to O(n).",
+  "diagnostics": [
+    {
+      "event": "generation-started",
+      "timestamp": 1793037637302
+    },
+    {
+      "event": "answer-preview",
+      "timestamp": 1793037650606,
+      "durationMs": 13304
+    },
+    {
+      "event": "answer-generation",
+      "timestamp": 1793037650693,
+      "durationMs": 13352
+    },
+    {
+      "event": "answer-review",
+      "timestamp": 1793037650696,
+      "durationMs": 3
+    },
+    {
+      "event": "answer-ready",
+      "timestamp": 1793037650697,
+      "durationMs": 13395
+    },
+    {
+      "event": "chat-generation",
+      "timestamp": 1793037664939,
+      "durationMs": 14241
+    }
+  ]
+}

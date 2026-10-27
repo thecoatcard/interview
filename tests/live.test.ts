@@ -28,6 +28,7 @@ function fixture() {
     sendAudio: vi.fn(async () => true),
     endAudio: vi.fn(),
     sendText: vi.fn(),
+    sendToolResponse: vi.fn(),
     close: vi.fn(),
   };
   const connector = vi.fn<LiveConnector>(async (_model, _key, _config, cb) => {
@@ -39,6 +40,72 @@ function fixture() {
   return { live, connector, connection, received, callbacks: () => callbacks };
 }
 describe("persistent Live service (mocked SDK transport)", () => {
+  it("returns actual dispatcher data with the original call ID instead of acknowledging it prematurely", async () => {
+    const f = fixture();
+    let finish!: (value: unknown) => void;
+    f.received.tool = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await f.live.start("gemini-3.8-live", "key", "session", f.received);
+    expect(
+      (
+        f.connector.mock.calls[0][2].tools?.[0] as {
+          functionDeclarations: unknown[];
+        }
+      ).functionDeclarations,
+    ).toHaveLength(15);
+    f.callbacks().message({
+      toolCall: {
+        functionCalls: [
+          { id: "read-1", name: "get_interview_context", args: {} },
+        ],
+      },
+    } as import("@google/genai").LiveServerMessage);
+    expect(f.connection.sendToolResponse).not.toHaveBeenCalled();
+    finish({ status: "success", data: { role: "Backend engineer" } });
+    await vi.waitFor(() =>
+      expect(f.connection.sendToolResponse).toHaveBeenCalledOnce(),
+    );
+    expect(f.connection.sendToolResponse).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: "read-1",
+        name: "get_interview_context",
+        response: { status: "success", data: { role: "Backend engineer" } },
+      }),
+    ]);
+    f.live.stop();
+  });
+  it("honors provider tool cancellation and never sends the late result", async () => {
+    const f = fixture();
+    let finish!: (value: unknown) => void;
+    let signal!: AbortSignal;
+    f.received.tool = vi.fn((_call, scoped) => {
+      signal = scoped;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    await f.live.start("gemini-3.8-live", "key", "session", f.received);
+    f.callbacks().message({
+      toolCall: {
+        functionCalls: [
+          { id: "cancel-1", name: "get_interview_context", args: {} },
+        ],
+      },
+    } as import("@google/genai").LiveServerMessage);
+    f.callbacks().message({
+      toolCallCancellation: { ids: ["cancel-1"] },
+    } as import("@google/genai").LiveServerMessage);
+    expect(signal.aborted).toBe(true);
+    finish({ data: "old" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.connection.sendToolResponse).not.toHaveBeenCalled();
+    f.live.stop();
+  });
   it("selects the exact Live model, audio modality, input/output transcription and semantic question tool", async () => {
     const f = fixture();
     await f.live.start("gemini-3.8-live", "key", "session", f.received);

@@ -20,6 +20,29 @@ const chat = (
     () => {},
   );
 describe("REST is used for streamed manual chat (mocked HTTP)", () => {
+  it("requests structured JSON through REST for internal review tasks", async () => {
+    const http = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(stream('{"safe":true}'));
+    const service = new GeminiTextService(() => "synthetic", http);
+    await service.chat(
+      "gemini-3.5-flash-lite",
+      [{ role: "user", text: "Review the solution" }],
+      "Return JSON",
+      new AbortController().signal,
+      () => {},
+      {
+        responseJsonSchema: {
+          type: "object",
+          properties: { safe: { type: "boolean" } },
+          required: ["safe"],
+        },
+      },
+    );
+    const body = JSON.parse(http.mock.calls[0][1]!.body as string);
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+    expect(body.generationConfig.responseJsonSchema.required).toEqual(["safe"]);
+  });
   it("uses the official streaming endpoint and keeps authentication out of the URL", async () => {
     const http = vi.fn<typeof fetch>().mockResolvedValue(stream("Hello"));
     expect(await chat(new GeminiTextService(() => "test-secret", http))).toBe(

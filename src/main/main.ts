@@ -9,13 +9,16 @@ import {
   globalShortcut,
   clipboard,
   screen,
+  nativeTheme,
 } from "electron";
-import { join } from "node:path";
+import { join, basename } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import { config as loadEnv } from "dotenv";
 import { z } from "zod";
 import { LocalStore } from "./storage";
 import { Controller } from "./controller";
+import { applyAppearance } from "./appearance";
+import { readResume } from "../services/interview/resume-file";
 import { allowCapturePermission } from "./capture-permissions";
 import { createSdkConnector } from "../services/gemini/live-transport";
 import { type AppState, type Command, type Result } from "../shared/contracts";
@@ -38,8 +41,18 @@ const windows = () =>
   [mainWindow, floating].filter(
     (w): w is BrowserWindow => !!w && !w.isDestroyed(),
   );
+const sentHistory = new WeakMap<BrowserWindow, AppState["floatingHistory"]>();
 const broadcast = (state: AppState) =>
-  windows().forEach((w) => w.webContents.send("copilot:state", state));
+  windows().forEach((w) => {
+    // A growing conversation is sent only when it changes, not on each diagnostic/audio event.
+    w.webContents.send(
+      "copilot:state",
+      sentHistory.get(w) === state.floatingHistory
+        ? { ...state, floatingHistory: undefined }
+        : state,
+    );
+    sentHistory.set(w, state.floatingHistory);
+  });
 function action(value: string) {
   if (mainWindow && !mainWindow.isDestroyed())
     mainWindow.webContents.send("copilot:action", value);
@@ -117,7 +130,12 @@ async function createWindow(isFloat = false) {
   });
   if (isFloat) floating = w;
   else mainWindow = w;
+  if (isFloat) {
+    w.on("show", () => controller.setFloatingVisible(true));
+    w.on("hide", () => controller.setFloatingVisible(false));
+  }
   w.setOpacity(isFloat ? controller.state.settings.opacity : 1);
+  applyAppearance(w, controller.state.settings, isFloat);
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   w.webContents.on("will-navigate", (e) => e.preventDefault());
   w.webContents.on("will-attach-webview", (e) => e.preventDefault());
@@ -134,8 +152,10 @@ async function createWindow(isFloat = false) {
     if (!isFloat && controller.state.sessionId) controller.stop();
   });
   w.on("closed", () => {
-    if (isFloat) floating = null;
-    else mainWindow = null;
+    if (isFloat) {
+      floating = null;
+      controller.setFloatingVisible(false);
+    } else mainWindow = null;
   });
   w.webContents.on("render-process-gone", () => {
     if (!isFloat) controller.stop();
@@ -172,7 +192,15 @@ function shortcuts() {
     },
     copy: () => {
       if (controller.state.answer)
-        clipboard.writeText(controller.state.answer.answer);
+        clipboard.writeText(
+          [
+            controller.state.answer.answer,
+            controller.state.answer.code,
+            controller.state.answer.codeExplanation,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        );
     },
   };
   const failures: string[] = [];
@@ -305,16 +333,41 @@ async function nativeCommand(
       }
       return;
     }
+    case "importMaterial":
     case "importResume": {
       const result = await dialog.showOpenDialog({
-        title: "Import resume text",
+        title:
+          command.type === "importMaterial"
+            ? "Import prepared project, job or study material"
+            : "Import resume and extract facts",
         properties: ["openFile"],
-        filters: [{ name: "Text / Markdown", extensions: ["txt", "md"] }],
+        filters: [
+          {
+            name: "Documents",
+            extensions:
+              command.type === "importResume"
+                ? ["pdf", "docx", "txt", "md"]
+                : ["txt", "md"],
+          },
+        ],
       });
       if (result.canceled) return null;
+      if (command.type === "importResume") {
+        const worker = app.isPackaged
+          ? join(
+              process.resourcesPath,
+              "app.asar.unpacked",
+              "dist/main/resume-worker.cjs",
+            )
+          : join(app.getAppPath(), "dist/main/resume-worker.cjs");
+        return controller.importResume(
+          await readResume(result.filePaths[0], worker),
+        );
+      }
       if (statSync(result.filePaths[0]).size > 120000)
         throw new Error("Resume text must be under 120 KB.");
-      return readFileSync(result.filePaths[0], "utf8").slice(0, 30000);
+      const text = readFileSync(result.filePaths[0], "utf8").slice(0, 30000);
+      return { name: basename(result.filePaths[0]), text };
     }
     default: {
       if (
@@ -325,6 +378,11 @@ async function nativeCommand(
       )
         throw new Error("Audio is owned by the main window.");
       const value = await controller.command(command);
+      if (command.type === "appearance" || command.type === "settings") {
+        windows().forEach((w) =>
+          applyAppearance(w, controller.state.settings, w === floating),
+        );
+      }
       if (command.type === "settings") {
         floating?.setAlwaysOnTop(controller.state.settings.alwaysOnTop);
         floating?.setOpacity(controller.state.settings.opacity);
@@ -369,6 +427,12 @@ async function boot() {
           )
         : join(__dirname, "live-worker.cjs"),
     ),
+    app.isPackaged
+      ? join(
+          process.resourcesPath,
+          "app.asar.unpacked/dist/main/code-worker.cjs",
+        )
+      : join(__dirname, "code-worker.cjs"),
   );
   session.defaultSession.setPermissionRequestHandler(
     (contents, permission, callback, details) =>
@@ -449,6 +513,14 @@ async function boot() {
         "Key file",
         "Audio source",
         "Resume text",
+        "Resume must",
+        "Resume PDF",
+        "Resume parsing",
+        "Unable to read resume",
+        "No readable resume",
+        "Choose a PDF",
+        "Invalid DOCX",
+        "DOCX document",
         "Gemini Live",
       ];
       const message =
@@ -460,6 +532,11 @@ async function boot() {
     }
   });
   await createWindow();
+  nativeTheme.on("updated", () =>
+    windows().forEach((w) =>
+      applyAppearance(w, controller.state.settings, w === floating),
+    ),
+  );
   shortcuts();
   app.on("activate", () => {
     void showMain();

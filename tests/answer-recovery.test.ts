@@ -142,7 +142,7 @@ describe("bounded automatic SDK answer recovery", () => {
       .mockResolvedValueOnce(response(JSON.stringify(good), "MAX_TOKENS"))
       .mockResolvedValueOnce(response(JSON.stringify(good)));
     await request(generate);
-    expect(generate.mock.calls[0][1].config?.maxOutputTokens).toBe(8192);
+    expect(generate.mock.calls[0][1].config?.maxOutputTokens).toBe(3072);
     expect(generate.mock.calls[1][1].config?.maxOutputTokens).toBe(16384);
   });
   it("does not repeatedly retry output that still exceeds the response limit", async () => {

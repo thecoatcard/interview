@@ -49,6 +49,10 @@ function storeFixture(retainHistory = false) {
       () => {},
     );
     vi.spyOn(c.live, "start").mockResolvedValue();
+    c.state.settings.codeExecutionEnabled = false;
+    vi.spyOn(c.agentModel, "json").mockRejectedValue(
+      new Error("Mocked model unavailable"),
+    );
     return c;
   };
   return { store, values, create };
@@ -96,7 +100,7 @@ describe("shared question context and retention", () => {
     vi.spyOn(c.answers, "answer").mockResolvedValue(solution);
     await c.answer({ question: solution.question });
     const chat = vi.spyOn(c.service, "chat").mockResolvedValue("Hello");
-    await c.chat({ message: "Hello", useContext: false });
+    await c.chat({ message: "Explain the water cycle", useContext: false });
     expect(chat.mock.calls[0][2]).not.toContain(solution.question);
     expect(c.state.conversationContext.followUps).toHaveLength(0);
   });
@@ -162,6 +166,7 @@ describe("shared question context and retention", () => {
         }),
     );
     const task = c.answer({ question: "What about its space complexity?" });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     const chat = vi
       .spyOn(c.service, "chat")
       .mockResolvedValue("It is pending.");

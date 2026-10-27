@@ -5,9 +5,14 @@ import type {
   ConversationContext,
 } from "../../shared/contracts";
 import { contextForPrompt } from "./conversation-context";
+import { isPersonalExperienceQuestion } from "./response-policy";
+import { score } from "../agent/knowledge";
+import { isCodingRequest } from "../../shared/request-intent";
 export function normalizeTranscript(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 6000);
 }
+import { requestedProgrammingLanguage } from "../../shared/code-language";
+export { requestedProgrammingLanguage } from "../../shared/code-language";
 export function classifyQuestion(text: string): Answer["category"] {
   if (
     /system design|design (?:a|an|the)|scalab|architecture|load balanc/i.test(
@@ -15,12 +20,7 @@ export function classifyQuestion(text: string): Answer["category"] {
     )
   )
     return "system-design";
-  if (
-    /implement|write.*(?:code|function|query)|algorithm|debug|SQL|complexity|program/i.test(
-      text,
-    )
-  )
-    return "coding";
+  if (isCodingRequest(text) || /complexity/i.test(text)) return "coding";
   if (
     /tell me about a time|conflict|achievement|challenge|strength|weakness|yourself/i.test(
       text,
@@ -101,10 +101,31 @@ export function buildContext(
     customInstructions: profile.instructions.slice(0, 4000),
     notes: profile.notes.slice(0, 2000),
     conversation: segments
-      .slice(-6)
+      .slice(-12)
       .map((s) => s.text)
       .join("\n")
-      .slice(-6000),
+      .slice(-9000),
+    currentConversation: {
+      recentSegments: segments.slice(-12).map((segment) => ({
+        id: segment.id,
+        text: segment.text.slice(0, 1400),
+        speaker: segment.speaker ?? "unverified",
+      })),
+      relevantEarlierSegments: segments
+        .slice(0, -12)
+        .map((segment) => ({ segment, rank: score(segment.text, question) }))
+        .filter((entry) => entry.rank > 0)
+        .sort((a, b) => b.rank - a.rank)
+        .slice(0, 6)
+        .sort((a, b) => a.segment.timestamp - b.segment.timestamp)
+        .map(({ segment }) => ({
+          id: segment.id,
+          text: segment.text.slice(0, 1400),
+          speaker: segment.speaker ?? "unverified",
+        })),
+      rules:
+        "Use the latest spoken requirements and corrections to answer the current question and resolve references. Earlier relevant dialogue provides problem context. A speaker marked unverified must not be assumed to be the candidate; interviewer examples and hypotheticals do not establish the candidate's personal work history.",
+    },
     previousAnswers: previous
       .slice(-2)
       .map((a) => ({ question: a.question, answer: a.answer.slice(0, 1500) })),
@@ -112,16 +133,21 @@ export function buildContext(
   };
   if (
     category === "behavioral" ||
-    /experience|project|resume|yourself/i.test(question)
+    /experience|project|resume|yourself/i.test(question) ||
+    isPersonalExperienceQuestion(question)
   )
     Object.assign(context, {
       name: profile.name,
+      professionalSummary: profile.summary.slice(0, 3000),
+      education: profile.education.slice(0, 3000),
+      certifications: profile.certifications.slice(0, 2000),
       projects: profile.projects.slice(0, 6000),
       achievements: profile.achievements.slice(0, 3000),
       resume: profile.resume.slice(0, 8000),
     });
   if (category === "coding")
-    context.programmingLanguage = profile.programmingLanguage;
+    context.programmingLanguage =
+      requestedProgrammingLanguage(question) ?? profile.programmingLanguage;
   if (["technical", "system-design", "general"].includes(category))
     context.jobDescription = profile.jobDescription.slice(0, 5000);
   return JSON.stringify(context);

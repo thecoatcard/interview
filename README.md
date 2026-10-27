@@ -1,5 +1,41 @@
 # Interview Copilot
 
+Version 0.6.1 fixes conversational routing and spoken introductions. Simple greetings/acknowledgements are handled locally without applying the candidate persona or personal-claim reviewer. Substantive requests still use Gemini REST for chat. Rejected responses receive one bounded revision in Fast and Thorough modes; a generic verification paragraph is never published as a successful answer. Introductions prioritize identity/project fields, allow harmless whitespace/typographic differences in quotes only for an existing exact source ID, and use a conservative source-backed spoken fallback when possible. Resume headers, contact blocks and links are excluded from introduction output. Review diagnostics and additional notes are collapsed by default.
+
+The model decides whether each substantive question needs candidate voice. Personal background and past-project questions use the candidate's supported facts; technical explanations, coding and design questions use natural interview-ready explanations without forcing an employer or personal story into them. Structured generation records this choice as `responseRole` in the same model call; REST chat follows the same policy in Markdown. Actual career claims still require evidence regardless of the selected role.
+
+Version 0.6.0 adds structured resume autofill and an operational agent workspace with readable results, a complete tool library, direct context retrieval, an answer/comparison lab, inline note corrections, test-case editing and concurrency/storage calculators. Buttons share consistent sizing, wrapping, focus and destructive states across the app. Window opening, response blocks, messages, tool results and interactions animate without delaying content; app and operating-system reduced-motion settings disable the effects.
+
+This release also fixes coding requests being replaced by generic verification text and introduces task-specific [model prompt contracts](docs/model-prompt-contracts.md) for chat, structured answers, Live routing and internal tools. Coding narration is separated from career claims; missing code gets a bounded repair; an unavailable optional technical review no longer erases a useful implementation. All 14 [Live agent tools](docs/live-agent-tools.md) remain available through validated handlers.
+
+Coding responses explain the complete logic and an example first, show the implementation second, then walk through the actual functions or lines. Structured answers store the walkthrough separately as `codeExplanation`; REST Markdown is split around the fenced block so the floating panel preserves the same reading order. Code-language rewrites follow this presentation too. An explicit code-only request overrides the explanatory format.
+
+Interview answers now speak as the uploaded resume's candidate in first person. Introductions such as “Who are you?” use that person's documented name, skills and relevant projects. The assistant chooses a relevant project automatically and does not interrupt an answer with clarification questions. Missing details are omitted or handled with a clearly conditional approach; invented experience and outcomes remain prohibited.
+
+Answers use the **current conversation transcript as well as the resume**. Context includes recent dialogue and locally retrieved relevant earlier segments, latest spoken requirements/corrections and follow-up memory. Final transcript segments remain in memory for the active conversation even when the visible transcript rolls over, and model prompts select bounded excerpts without an extra summarization request. Unverified speaker statements are used as discussion/problem context rather than silently attributed to the candidate's past employment. Clear conversation removes this in-memory transcript reference too.
+
+## Appearance and continuous floating conversation
+
+Choose **Settings → Appearance → Glass, Reduced effects or Solid**, then **Apply appearance**. These preferences apply immediately and can be changed during capture. Glass uses acrylic for the floating panel and mica for the workspace on supported Windows 11 builds; unsupported systems and reduced-transparency/high-contrast preferences receive a solid native background. CSS surfaces retain consistent styling. Surface strength changes the panel backing, while the separately labeled legacy opacity control still fades the whole window. Operating system reduced motion and the app's Reduce motion preference disable spatial transitions and smooth scrolling.
+
+The floating panel appends every interview question and contextual or manual chat response to one scrollable conversation. It keeps completed answers, code, cancelled questions and failed turns in memory throughout the current app run, including when the floating window is closed and reopened. New questions and completed responses scroll into view automatically; users can scroll upward to revisit earlier entries. Each entry has copy controls, and changing an earlier answer's code language appends a rewrite without changing the original.
+
+**Clear** explicitly clears the floating conversation and its current remembered/chat context, cancelling active answer/chat requests so late responses cannot restore cleared entries. Starting/stopping capture, asking another question, importing a resume, and clearing model reference context do not silently remove visible floating entries. Deleting a profile removes saved profile data; separately clear the conversation to remove its historical displayed answers. Clear does not delete saved session records or profiles.
+
+The complete visual conversation is memory-only and is not automatically trimmed during an app run. Model prompts remain bounded, and the existing opt-in history/context retention controls restart behavior. Closing the app with retention off loses the in-memory conversation. With retention on, the existing saved recent-question context can be restored; full floating-conversation persistence across app restarts is not implemented. History is sent to each renderer only when it changes, avoiding full-history copies on ordinary diagnostic/audio updates.
+
+## Floating chat, code language and resume facts
+
+Type in **Ask a follow-up…** in the floating panel. Enter sends; Shift+Enter adds a line; Stop cancels a chat request. Chat and its independent personal-claim review use direct REST calls. Questions and responses append to the floating conversation, with previous interview answers and code available as current model context. Failed submissions restore their draft without overwriting a newer typed message.
+
+When a reply contains code, choose its **Code language** to rewrite the current solution. This works during capture and keeps the original question visible. It changes that solution, while **Settings → Default code language** controls future code answers. Explicit language requests override the default. Older profile language preferences migrate automatically. Rewritten chat code is marked Not tested until independently executed; changing language never reuses an old test result.
+
+**Profile → Import resume** accepts searchable PDF, DOCX, TXT and Markdown (10 MB, 30,000 extracted characters, PDF up to 50 pages). Documents are parsed in a bounded worker, then text is sent to the configured Gemini text model for extraction. The app saves categorized facts only when their quoted evidence occurs in the resume. Original resume text and facts persist locally independently of interview-history retention. Relevant evidence is retrieved for interview answers and contextual chat; AI summaries and labels never establish additional personal claims. Extraction runs at import, not on every interview question.
+
+Import automatically fills separate profile fields for name, current/latest documented role and employer, stated experience, skills, professional summary, projects, achievements, education, certifications and relevant notes. Unsupported fields remain empty. **Job description and answer preferences are preserved.** Resume quotes are validated against the source before mapping; the complete source stays in a collapsed reference section instead of being dumped into a visible profile field. Review/edit any extracted details before relying on them.
+
+Expand **saved resume facts** to inspect the excerpts. Use **Extract profile details** after pasting text or after an extraction failure. A failed extraction retains the new text and reports a retry message. Replacing/editing resume text clears outdated extracted facts; deleting the profile removes them. Scanned image-only PDFs need a searchable export or pasted text; OCR is not included. Resume data shares the profile's plaintext local storage and existing Gemini data handling described below.
+
 Electron + React + TypeScript interview practice assistant with **Gemini Live for audio** and **direct Gemini REST calls for manual chat**. Privileged requests and credentials stay in the main process or its dedicated audio worker.
 
 ## Run
@@ -26,11 +62,11 @@ The unpacked app and NSIS installer go to `release/`. The installer is unsigned;
 
 Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, or use Settings → Import API key to select a local `.txt`/`.env` key file. The main process reads and encrypts the key with Electron safeStorage (Windows DPAPI). The UI never receives it. Delete the original plaintext import file after import. Environment credentials take precedence; restart after changing environment configuration.
 
-| Variable | Default | Usage |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | empty | Main/worker credential only |
+| Variable            | Default                 | Usage                               |
+| ------------------- | ----------------------- | ----------------------------------- |
+| `GEMINI_API_KEY`    | empty                   | Main/worker credential only         |
 | `GEMINI_TEXT_MODEL` | `gemini-3.5-flash-lite` | REST chat and SDK answer generation |
-| `GEMINI_LIVE_MODEL` | `gemini-3.8-live` | Persistent Live audio session |
+| `GEMINI_LIVE_MODEL` | `gemini-3.8-live`       | Persistent Live audio session       |
 
 Saved Settings override model defaults. Older clip-based settings migrate to the new Live default; the old `GEMINI_AUDIO_MODEL` variable is no longer used. No model is silently substituted. Live setup failures report missing access, authentication/permission failures, rate limits or network problems using controlled messages without raw provider bodies or secrets.
 
@@ -69,12 +105,12 @@ Windows loopback captures **all audible applications**, not individual Zoom/Team
 - Always-on-top, compact/expanded floating layout, opacity, remembered window bounds clamped to connected screens, and configurable shortcuts with registration failure reporting.
 - Closing the main window during capture hides it and opens the floating controls. The floating panel can reopen the workspace; closing it when the main window is hidden restores the main window so capture controls remain available.
 
-| Action | Default Windows shortcut |
-| --- | --- |
-| Show/hide floating panel | Ctrl+Shift+Space |
-| Pause/resume capture | Ctrl+Shift+P |
-| Open manual chat | Ctrl+Shift+J |
-| Copy latest answer | Ctrl+Shift+C |
+| Action                   | Default Windows shortcut |
+| ------------------------ | ------------------------ |
+| Show/hide floating panel | Ctrl+Shift+Space         |
+| Pause/resume capture     | Ctrl+Shift+P             |
+| Open manual chat         | Ctrl+Shift+J             |
+| Copy latest answer       | Ctrl+Shift+C             |
 
 Change or disable conflicting shortcuts in Settings. Use the title bar to drag windows. Stop capture before changing Settings.
 

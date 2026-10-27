@@ -1,0 +1,31 @@
+{
+  "version": "0.5.0",
+  "clientDate": "2026-10-27",
+  "syntheticDataOnly": true,
+  "automatedTests": 162,
+  "desktopAcceptanceScenariosVerified": 9,
+  "desktopRunNote": "The final full run passed 8 scenarios; Live setup timed out once. Its isolated retry passed without code changes. All 9 scenarios were verified on the final build.",
+  "rendererMatchesBuild": true,
+  "installerSha256": "5057848e106a602f95cd7134e989db1282a4d028ff375eca0635cfdc0f06b9cd",
+  "features": {
+    "glassAndSolidAppearance": true,
+    "reducedMotion": true,
+    "svgFloatingControls": true,
+    "untrimmedInMemoryConversation": true,
+    "manualClearAndLateReplyProtection": true,
+    "autoScrollOnQuestionAndAnswer": true,
+    "floatingCloseAndReopenRetainsHistory": true,
+    "earlierCodeRewritePreservesOriginal": true,
+    "firstPersonResumeIntroduction": true,
+    "automaticProjectChoice": true,
+    "noClarificationQuestionsInAnswers": true,
+    "currentAndRelevantEarlierTranscriptContext": true,
+    "listedSkillsDoNotEstablishPastImplementation": true
+  },
+  "limitations": [
+    "Complete floating conversation is memory-only for the app run; existing opt-in recent-context persistence remains bounded.",
+    "Installer is unsigned.",
+    "Native materials and screen-protection behavior depend on OS/capture software; automated flag checks are not a universal sharing certification.",
+    "Automated accessibility checks cover the tested default screen states, not a complete manual WCAG certification."
+  ]
+}

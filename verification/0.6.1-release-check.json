@@ -1,0 +1,45 @@
+{
+  "version": "0.6.1",
+  "clientDate": "2026-10-27",
+  "promptVersion": "2026-10-27.4",
+  "syntheticDataOnly": true,
+  "unitTestsPassed": 213,
+  "desktopScenariosPassed": 12,
+  "rendererMatchesBuild": true,
+  "packagedAgentChecks": {
+    "checks": {
+      "packagedMainMatchesBuild": true,
+      "packagedWorkerMatchesBuild": true,
+      "packagedWasmExecutes": true,
+      "packagedGuestHasNoHostApis": true,
+      "packagedTypeInspection": true
+    },
+    "runtime": "QuickJS WebAssembly; synchronous JS/TS only; 16 MB heap; 750 ms CPU deadline; no host access"
+  },
+  "packagedResumeChecks": {
+    "syntheticOnly": true,
+    "checks": {
+      "packagedParserMatchesBuild": true,
+      "txtParsesInPackagedWorker": true,
+      "mdParsesInPackagedWorker": true,
+      "docxParsesInPackagedWorker": true,
+      "pdfParsesInPackagedWorker": true
+    }
+  },
+  "verifiedBehaviors": [
+    "Greetings and acknowledgements bypass interview persona and evidence review",
+    "Substantive mixed greetings still use normal model generation",
+    "AI chooses candidate or technical response role within generation",
+    "Technical follow-up after introduction omits candidate biography",
+    "Actual career claims remain checked even in technical role",
+    "Natural first-person introductions instead of resume headers/contact dumps",
+    "Review diagnostics collapsed by default",
+    "One bounded repair; old generic successful fallback removed"
+  ],
+  "installerBytes": 162022792,
+  "installerSha256": "9a13add59a8914d87007d3513cd3a55f068655f0f3c33334533ffda789195198",
+  "limitations": [
+    "Installer is unsigned.",
+    "Model choices and wording can vary; testing does not guarantee every possible response."
+  ]
+}

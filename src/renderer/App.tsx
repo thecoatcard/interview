@@ -1,6 +1,12 @@
+import { OverviewPage } from "./OverviewPage";
+import { ProfileForm } from "./ProfilePage";
+import { SettingsForm } from "./SettingsPage";
+import { Icon } from "./ui";
+import { useAppearance, useReducedMotion } from "./hooks";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -9,19 +15,27 @@ import type {
   AppState,
   Command,
   Profile,
-  Settings,
   SessionRecord,
 } from "../shared/contracts";
 import { AudioCapture, type CaptureSource } from "../services/audio/capture";
 import { AnswerCard, RichText } from "./components";
+import { AgentPanel, Clarification } from "./AgentPanel";
+import { FloatingAnswer } from "./FloatingAnswer";
 
-type Page =
-  "Overview" | "Interview" | "Manual chat" | "Profile" | "History" | "Settings";
+export type Page =
+  | "Overview"
+  | "Interview"
+  | "Manual chat"
+  | "Profile"
+  | "History"
+  | "Settings"
+  | "Agent tools";
 const pages: [Page, string][] = [
   ["Overview", "◈"],
   ["Interview", "◉"],
   ["Manual chat", "▤"],
   ["Profile", "◇"],
+  ["Agent tools", "✦"],
   ["History", "◷"],
   ["Settings", "⚙"],
 ];
@@ -45,6 +59,19 @@ export function App() {
   const [chosenHistory, setChosenHistory] = useState<string>();
   const audio = useRef<AudioCapture | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
+  const chatViewport = useRef<HTMLDivElement>(null);
+  const mainViewport = useRef<HTMLElement>(null);
+  const pageScroll = useRef<Partial<Record<Page, number>>>({});
+  const followChat = useRef(true);
+  const [unreadChat, setUnreadChat] = useState(false);
+  const reducedMotion = useReducedMotion();
+  useAppearance(state?.settings.appearance);
+  useLayoutEffect(() => {
+    mainViewport.current?.scrollTo({
+      top: pageScroll.current[page] ?? 0,
+      behavior: "instant",
+    });
+  }, [page]);
   const send = useCallback(
     async <T,>(command: Command): Promise<T | undefined> => {
       const result = await window.copilot.command<T>(command);
@@ -66,8 +93,12 @@ export function App() {
     let received = false;
     const update = (s: AppState) => {
       if (!active) return;
-      stateRef.current = s;
-      setState(s);
+      const next =
+        s.floatingHistory === undefined && stateRef.current
+          ? { ...s, floatingHistory: stateRef.current.floatingHistory }
+          : s;
+      stateRef.current = next;
+      setState(next);
       if (!isFloating) {
         if (s.capture === "STOPPED" || s.capture === "ERROR")
           audio.current?.stop();
@@ -120,8 +151,22 @@ export function App() {
     // Source/device inventory is initialized once, after the bridge state is available.
   }, [!!state, isFloating, send]);
   useEffect(() => {
-    chatEnd.current?.scrollIntoView({ behavior: "smooth" });
-  }, [state?.chat.at(-1)?.text, page]);
+    if (page !== "Manual chat") return;
+    if (followChat.current)
+      chatViewport.current?.scrollTo({
+        top: chatViewport.current.scrollHeight,
+        behavior:
+          reducedMotion || state?.settings.appearance.reduceMotion
+            ? "instant"
+            : "smooth",
+      });
+    else setUnreadChat(true);
+  }, [
+    state?.chat.at(-1)?.text,
+    page,
+    reducedMotion,
+    state?.settings.appearance.reduceMotion,
+  ]);
   const refreshHistory = useCallback(() => {
     void send<SessionRecord[]>({ type: "history" }).then((rows) =>
       setHistory(rows ?? []),
@@ -222,48 +267,100 @@ export function App() {
   const submitChat = (event?: FormEvent, retry?: string) => {
     event?.preventDefault();
     const text = retry ?? message;
-    if (!text.trim()) return;
+    if (!text.trim() || state.chatBusy) return;
     setLocalError("");
-    setMessage("");
-    void send({ type: "chat", value: { message: text, useContext } });
+    if (!retry) setMessage("");
+    void window.copilot
+      .command({ type: "chat", value: { message: text, useContext } })
+      .then(async (result) => {
+        const latest = await window.copilot.state();
+        if (!result.ok || latest.error) {
+          if (!result.ok) setLocalError(result.error);
+          if (!retry) setMessage((current) => current || text);
+        }
+      })
+      .catch(() => {
+        if (!retry) setMessage((current) => current || text);
+        setLocalError(
+          "Could not reach the desktop service. Retry your message.",
+        );
+      });
   };
   const active = !["STOPPED", "ERROR"].includes(state.capture);
   const error = localError || state.error;
   const titlebar = (
     <header className="titlebar">
       <span className="title-drag">
-        {isFloating
-          ? "◈  Interview Copilot"
-          : "INTERVIEW COPILOT  /  YOUR PRACTICE WORKSPACE"}
+        {isFloating ? (
+          <>
+            <span
+              className={`status-dot ${active ? "recording" : ""}`}
+              aria-label={`Capture ${state.capture.toLowerCase()}`}
+              title={`Capture ${state.capture.toLowerCase()}`}
+            />{" "}
+            {state.capture === "CAPTURING"
+              ? "Listening"
+              : state.capture === "PAUSED"
+                ? "Paused"
+                : state.liveStatus === "RECONNECTING"
+                  ? "Reconnecting"
+                  : "Copilot"}
+          </>
+        ) : (
+          "INTERVIEW COPILOT"
+        )}
       </span>
       <div className="window-actions">
+        {isFloating && active && (
+          <>
+            <button
+              aria-label={
+                state.capture === "PAUSED" ? "Resume capture" : "Pause capture"
+              }
+              onClick={() => void send({ type: "pause" })}
+            >
+              <Icon
+                name={state.capture === "PAUSED" ? "play" : "pause"}
+                size={15}
+              />
+            </button>
+            <button
+              aria-label="Stop capture"
+              onClick={() => void send({ type: "stop" })}
+            >
+              <Icon name="stop" size={15} />
+            </button>
+          </>
+        )}
+        {isFloating && !active && state.answerBusy && (
+          <button
+            aria-label="Cancel answer"
+            onClick={() => void send({ type: "cancelAnswer" })}
+          >
+            <Icon name="stop" size={15} />
+          </button>
+        )}
         {isFloating && (
           <button
             aria-label="Open workspace"
             onClick={() => void send({ type: "workspace" })}
           >
-            ↗
+            <Icon name="expand" size={16} />
           </button>
         )}
-        {isFloating && (
+        {!isFloating && (
           <button
-            aria-label="Compact or expand"
-            onClick={() => void send({ type: "window", value: "compact" })}
+            aria-label="Minimize window"
+            onClick={() => void send({ type: "window", value: "minimize" })}
           >
-            ↕
+            <Icon name="minimize" size={16} />
           </button>
         )}
-        <button
-          aria-label="Minimize window"
-          onClick={() => void send({ type: "window", value: "minimize" })}
-        >
-          −
-        </button>
         <button
           aria-label="Close window"
           onClick={() => void send({ type: "window", value: "close" })}
         >
-          ×
+          <Icon name="close" size={17} />
         </button>
       </div>
     </header>
@@ -277,11 +374,12 @@ export function App() {
             aria-label="Dismiss error"
             onClick={() => {
               setLocalError("");
+              void send({ type: "dismissError" });
               stateRef.current = { ...state, error: null };
               setState({ ...state, error: null });
             }}
           >
-            ×
+            <Icon name="close" size={15} />
           </button>
         </div>
       )}
@@ -296,56 +394,73 @@ export function App() {
     <AnswerCard
       answer={state.answer}
       busy={state.answerBusy}
+      preview={state.answerPreview}
       onAction={regenerate}
       onCopy={copy}
     />
   );
   if (isFloating)
     return (
-      <div className="floating">
+      <div className="floating" data-page="floating">
         {titlebar}
-        <div className="float-status">
-          <span className={`status-dot ${active ? "recording" : ""}`} />
-          {state.capture.toLowerCase()} · Live {state.liveStatus.toLowerCase()}
-          <div className="spacer" />
-          {active && (
-            <>
-              <button onClick={() => void send({ type: "pause" })}>
-                {state.capture === "PAUSED" ? "Resume" : "Pause"}
-              </button>
-              <button
-                className="danger"
-                onClick={() => void send({ type: "stop" })}
-              >
-                Stop
-              </button>
-            </>
-          )}
-        </div>
-        {errors}
-        <div className="float-body">
-          {answerCard}
-          {state.answerBusy && (
-            <button onClick={() => void send({ type: "cancelAnswer" })}>
-              Cancel generation
+        {error && (
+          <div role="alert" className="error-banner">
+            {error}
+            <button
+              aria-label="Dismiss error"
+              onClick={() => {
+                setLocalError("");
+                void send({ type: "dismissError" });
+              }}
+            >
+              <Icon name="close" size={15} />
             </button>
-          )}
-          <form className="composer" onSubmit={submitQuestion}>
-            <input
-              aria-label="Manual question"
-              placeholder="Ask a question…"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-            />
-            <button className="primary" disabled={!question.trim()}>
-              Ask
-            </button>
-          </form>
-        </div>
+          </div>
+        )}
+        <FloatingAnswer
+          question={state.floatingReply?.question ?? state.question}
+          answer={state.floatingReply ?? state.answer}
+          history={state.floatingHistory}
+          busy={state.answerBusy || state.chatBusy}
+          chatBusy={state.floatingChatBusy}
+          onClear={async () => {
+            setLocalError("");
+            await send({ type: "clearFloatingHistory" });
+          }}
+          defaultLanguage={state.settings.defaultCodeLanguage}
+          onChat={async (message) => {
+            setLocalError("");
+            const result = await window.copilot.command({
+              type: "chat",
+              value: { message, useContext: true, floating: true },
+            });
+            if (!result.ok) {
+              setLocalError(result.error);
+              return false;
+            }
+            const latest = await window.copilot.state();
+            return !latest.error;
+          }}
+          onLanguage={async (value, entryId) => {
+            setLocalError("");
+            await send({ type: "codeLanguage", value, entryId });
+          }}
+          onCancel={() => {
+            void send({ type: "cancelChat" });
+          }}
+          preview={state.answerPreview}
+          onCopy={async (value) => {
+            const result = await window.copilot.command({
+              type: "copy",
+              value,
+            });
+            if (!result.ok) throw new Error(result.error);
+          }}
+        />
       </div>
     );
   return (
-    <div className="shell">
+    <div className="shell" data-page={page}>
       {titlebar}
       <aside className="sidebar">
         <div className="brand">
@@ -356,14 +471,17 @@ export function App() {
         </div>
         <div className="nav-label">WORKSPACE</div>
         <nav>
-          {pages.map(([p, icon]) => (
+          {pages.map(([p]) => (
             <button
               key={p}
               className={page === p ? "active" : ""}
+              aria-current={page === p ? "page" : undefined}
+              title={p}
+              aria-label={p}
               onClick={() => setPage(p)}
             >
-              <span aria-hidden="true">{icon}</span>
-              {p}
+              <Icon name={p} />
+              <span className="nav-text">{p}</span>
               {p === "Interview" && active && (
                 <i className="status-dot recording" />
               )}
@@ -381,121 +499,35 @@ export function App() {
           </button>
         </div>
       </aside>
-      <main className="main-content">
+      <main
+        className="main-content"
+        ref={mainViewport}
+        onScroll={(e) => {
+          pageScroll.current[page] = e.currentTarget.scrollTop;
+        }}
+      >
         {errors}
         <div className="page-heading">
           <div>
             <div className="eyebrow">YOUR INTERVIEW COMPANION</div>
-            <h1>
-              {page === "Overview"
-                ? "A little more prepared."
-                : page === "Interview"
-                  ? "Stay in the conversation."
-                  : page === "Manual chat"
-                    ? "Think it through."
-                    : page === "Profile"
-                      ? "Make it sound like you."
-                      : page === "Settings"
-                        ? "Your setup, your way."
-                        : "Pick up where you left off."}
-            </h1>
+            <h1>{page}</h1>
           </div>
           <button onClick={() => void send({ type: "float" })}>
-            ↗ Floating panel
+            <Icon name="expand" size={16} /> Floating panel
           </button>
         </div>
+        <Clarification state={state} send={send} />
+        {page === "Agent tools" && <AgentPanel state={state} send={send} />}
         {page === "Overview" && (
-          <>
-            <section className="hero">
-              <div>
-                <span className="pill accent">PRACTICE WITH INTENTION</span>
-                <h2>
-                  Your experience.
-                  <br />A clearer answer.
-                </h2>
-                <p>
-                  Turn interview questions into focused talking points,
-                  thoughtful explanations, and code you can understand.
-                </p>
-                <div className="row">
-                  <button
-                    className="primary"
-                    onClick={() => setPage("Interview")}
-                  >
-                    Open interview session →
-                  </button>
-                  <button onClick={() => setPage("Manual chat")}>
-                    Ask Gemini
-                  </button>
-                </div>
-              </div>
-              <div className="hero-art" aria-hidden="true">
-                <div className="orbit orbit-one" />
-                <div className="orbit orbit-two" />
-                <div className="orb">✦</div>
-                <span className="orbit-label">CONTEXT → CLARITY</span>
-              </div>
-            </section>
-            <div className="stats-grid">
-              <button className="card stat" onClick={() => setPage("Profile")}>
-                <span className="muted">Interview profile</span>
-                <strong>{state.profile.role || "Set your target role"}</strong>
-                <span>
-                  {state.profile.name || "Personalize your next answer"} ↗
-                </span>
-              </button>
-              <button className="card stat" onClick={() => setPage("Settings")}>
-                <span className="muted">Gemini connection</span>
-                <strong>
-                  {state.hasKey ? "Key configured" : "Setup needed"}
-                </strong>
-                <span>{state.settings.textModel} ↗</span>
-              </button>
-              <button className="card stat" onClick={() => setPage("History")}>
-                <span className="muted">Session history</span>
-                <strong>
-                  {state.settings.retainHistory
-                    ? `${history.length} saved sessions`
-                    : "Private by default"}
-                </strong>
-                <span>
-                  {state.settings.retainHistory
-                    ? "Review your practice"
-                    : "Retention is switched off"}{" "}
-                  ↗
-                </span>
-              </button>
-            </div>
-            <section className="card getting-started">
-              <h2>Make your next practice count</h2>
-              <div className="steps">
-                <div>
-                  <span>01</span>
-                  <h3>Add your context</h3>
-                  <p>
-                    Bring your experience, skills, and the role into every
-                    relevant answer.
-                  </p>
-                </div>
-                <div>
-                  <span>02</span>
-                  <h3>Connect Gemini</h3>
-                  <p>
-                    Import a key securely. Test Live and chat connectivity in
-                    Settings.
-                  </p>
-                </div>
-                <div>
-                  <span>03</span>
-                  <h3>Start a conversation</h3>
-                  <p>
-                    Capture permitted audio or type a question. Keep the
-                    floating panel nearby.
-                  </p>
-                </div>
-              </div>
-            </section>
-          </>
+          <OverviewPage
+            name={state.profile.name}
+            role={state.profile.role}
+            hasKey={state.hasKey}
+            textModel={state.settings.textModel}
+            retainHistory={state.settings.retainHistory}
+            sessions={history.length}
+            onNavigate={setPage}
+          />
         )}
         {page === "Interview" && (
           <>
@@ -725,7 +757,16 @@ export function App() {
                 Clear conversation
               </button>
             </div>
-            <div className="messages">
+            <div
+              className="messages"
+              ref={chatViewport}
+              onScroll={(e) => {
+                const node = e.currentTarget;
+                followChat.current =
+                  node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+                if (followChat.current) setUnreadChat(false);
+              }}
+            >
               {state.chat.length ? (
                 state.chat.map((m, i) => (
                   <div key={i} className={`message ${m.role}`}>
@@ -745,7 +786,7 @@ export function App() {
                         className="text-button"
                         onClick={() => copy(m.text)}
                       >
-                        Copy response
+                        <Icon name="copy" size={14} /> Copy response
                       </button>
                     )}
                   </div>
@@ -773,6 +814,21 @@ export function App() {
               )}
               <div ref={chatEnd} />
             </div>
+            {unreadChat && (
+              <button
+                className="new-message"
+                onClick={() => {
+                  followChat.current = true;
+                  setUnreadChat(false);
+                  chatViewport.current?.scrollTo({
+                    top: chatViewport.current.scrollHeight,
+                    behavior: "instant",
+                  });
+                }}
+              >
+                New message ↓
+              </button>
+            )}
             <div className="chat-footer">
               <label className="check">
                 <input
@@ -790,7 +846,11 @@ export function App() {
                   maxLength={12000}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
                       e.preventDefault();
                       submitChat();
                     }
@@ -836,7 +896,7 @@ export function App() {
             </div>
           </section>
         )}
-        {page === "Profile" && (
+        <div hidden={page !== "Profile"} className="preserved-page">
           <ProfileForm
             profile={state.profile}
             onSave={async (value) => {
@@ -847,7 +907,17 @@ export function App() {
               if (result.ok) flash("Profile saved locally");
               else setLocalError(result.error);
             }}
-            onImport={async () => await send<string>({ type: "importResume" })}
+            onImport={async () => {
+              const profile = await send<Profile>({ type: "importResume" });
+              if (profile?.resumeExtractedAt)
+                flash("Profile filled from resume. Job description unchanged.");
+              return profile;
+            }}
+            onExtract={async (value) =>
+              await send<Profile>({ type: "extractResume", value })
+            }
+            resumeBusy={state.resumeBusy}
+            resumeError={state.resumeError}
             onDelete={() => {
               if (confirm("Delete your saved profile and resume text?"))
                 void send({ type: "resetProfile" }).then(() =>
@@ -855,8 +925,8 @@ export function App() {
                 );
             }}
           />
-        )}
-        {page === "Settings" && (
+        </div>
+        <div hidden={page !== "Settings"} className="preserved-page">
           <SettingsForm
             state={state}
             onSave={async (value) => {
@@ -866,13 +936,23 @@ export function App() {
               });
               if (result.ok) flash("Settings saved");
               else setLocalError(result.error);
+              return result.ok;
+            }}
+            onAppearance={async (value) => {
+              const result = await window.copilot.command({
+                type: "appearance",
+                value,
+              });
+              if (result.ok) flash("Appearance applied");
+              else setLocalError(result.error);
+              return result.ok;
             }}
             onCommand={async (command) => {
               const value = await send<string>(command);
               if (value) flash(value);
             }}
           />
-        )}
+        </div>
         {page === "History" && (
           <>
             <div className="section-heading">
@@ -933,7 +1013,7 @@ export function App() {
                             }).then(refreshHistory);
                         }}
                       >
-                        ×
+                        <Icon name="close" size={15} />
                       </button>
                     </div>
                   ))}
@@ -975,374 +1055,5 @@ export function App() {
         </footer>
       </main>
     </div>
-  );
-}
-
-function ProfileForm({
-  profile,
-  onSave,
-  onImport,
-  onDelete,
-}: {
-  profile: Profile;
-  onSave: (p: Profile) => Promise<void>;
-  onImport: () => Promise<string | undefined>;
-  onDelete: () => void;
-}) {
-  const [draft, setDraft] = useState(profile);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setDraft(profile), [profile]);
-  const field = (
-    key: keyof Profile,
-    label: string,
-    multiline = false,
-    placeholder = "",
-  ) => (
-    <label key={key}>
-      {label}
-      {multiline ? (
-        <textarea
-          value={draft[key]}
-          placeholder={placeholder}
-          maxLength={30000}
-          onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-        />
-      ) : (
-        <input
-          value={draft[key]}
-          placeholder={placeholder}
-          maxLength={30000}
-          onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-        />
-      )}
-    </label>
-  );
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        setSaving(true);
-        void onSave(draft).finally(() => setSaving(false));
-      }}
-    >
-      <div className="card form-card">
-        <div className="section-heading">
-          <div>
-            <h2>Your interview context</h2>
-            <p className="muted">
-              Saved on this device. Relevant excerpts are sent when generating
-              answers.
-            </p>
-          </div>
-          <button className="primary" disabled={saving}>
-            {saving ? "Saving…" : "Save profile"}
-          </button>
-        </div>
-        <div className="form-grid">
-          {field("name", "Your name", false, "Preferred name")}
-          {field("role", "Target role", false, "Senior Software Engineer")}
-          {field("company", "Company")}
-          {field("experience", "Experience level")}
-          {field(
-            "skills",
-            "Technical skills",
-            false,
-            "Java, Spring Boot, distributed systems",
-          )}
-          {field("programmingLanguage", "Preferred programming language")}
-          {field("language", "Answer language")}
-          <label>
-            Answer style
-            <select
-              value={draft.style}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  style: e.target.value as Profile["style"],
-                })
-              }
-            >
-              {["Conversational", "Structured", "Detailed"].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Answer length
-            <select
-              value={draft.length}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  length: e.target.value as Profile["length"],
-                })
-              }
-            >
-              {["Short", "Balanced", "Detailed"].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </div>
-      <div className="card form-card">
-        <div className="section-heading">
-          <h2>Experience and role</h2>
-          <button
-            type="button"
-            onClick={() =>
-              void onImport().then((text) => {
-                if (text != null) setDraft((d) => ({ ...d, resume: text }));
-              })
-            }
-          >
-            Import resume text
-          </button>
-        </div>
-        <div className="form-grid long-fields">
-          {field("resume", "Resume (text / Markdown)", true)}
-          {field("jobDescription", "Job description", true)}
-          {field("projects", "Important projects", true)}
-          {field("achievements", "Professional achievements", true)}
-          {field("instructions", "Custom instructions", true)}
-          {field("notes", "Relevant notes", true)}
-        </div>
-        <p className="muted small">
-          Use accurate experience. The assistant is instructed to flag missing
-          personal details.
-        </p>
-        <button className="danger" type="button" onClick={onDelete}>
-          Delete saved profile
-        </button>
-      </div>
-    </form>
-  );
-}
-function SettingsForm({
-  state,
-  onSave,
-  onCommand,
-}: {
-  state: AppState;
-  onSave: (s: Settings) => Promise<void>;
-  onCommand: (c: Command) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState(state.settings);
-  const [busy, setBusy] = useState(false);
-  const run = (command: Command) => {
-    setBusy(true);
-    void onCommand(command).finally(() => setBusy(false));
-  };
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        setBusy(true);
-        void onSave(draft).finally(() => setBusy(false));
-      }}
-    >
-      <div className="card form-card">
-        <div className="section-heading">
-          <div>
-            <h2>Gemini Live and REST chat</h2>
-            <p className="muted">
-              {state.hasKey
-                ? `API key configured · ${state.keySource}`
-                : "API key required"}
-            </p>
-          </div>
-          <button className="primary" disabled={busy}>
-            {busy ? "Working…" : "Save settings"}
-          </button>
-        </div>
-        <p>
-          Import a text file containing your key or{" "}
-          <code>GEMINI_API_KEY=value</code>. The main process encrypts it with
-          OS storage; the UI never receives the key.
-        </p>
-        <div className="row">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => run({ type: "importKey" })}
-          >
-            Import API key
-          </button>
-          <button
-            type="button"
-            disabled={busy || !state.hasKey}
-            onClick={() => run({ type: "health" })}
-          >
-            Test REST chat
-          </button>
-          <button
-            type="button"
-            disabled={busy || !state.hasKey}
-            onClick={() => run({ type: "liveHealth" })}
-          >
-            Test Live connection
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => run({ type: "removeKey" })}
-          >
-            Remove saved key
-          </button>
-        </div>
-        <div className="form-grid">
-          <label>
-            Text model
-            <input
-              value={draft.textModel}
-              onChange={(e) =>
-                setDraft({ ...draft, textModel: e.target.value })
-              }
-            />
-          </label>
-          <label>
-            Live audio model
-            <input
-              value={draft.liveModel}
-              onChange={(e) =>
-                setDraft({ ...draft, liveModel: e.target.value })
-              }
-            />
-          </label>
-        </div>
-        <p className="notice">
-          Manual chat uses REST. Audio uses the official Google SDK and a
-          persistent gemini-3.8-live WebSocket; automatic answers use the SDK
-          with the text model. Output audio is discarded, never decoded as text.
-          No model is silently substituted.
-        </p>
-        <p className="muted small">
-          Connectivity testing sends a small request to the saved text model and
-          may incur API charges. Save model changes first.
-        </p>
-      </div>
-      <div className="card form-card">
-        <h2>Capture and privacy</h2>
-        <p className="notice">
-          {state.platform === "win32" || state.platform === "darwin"
-            ? "Screen capture protection is enabled automatically for all app windows, including the floating panel."
-            : "Screen capture protection is unavailable on this platform."}{" "}
-          Protection depends on the OS and capture method; check your sharing
-          preview. OS dialogs and capture tools that ignore OS protection can
-          remain visible.
-        </p>
-        <div className="form-grid">
-          <label>
-            Question finalization debounce (milliseconds)
-            <input
-              type="number"
-              min={300}
-              max={2000}
-              step={100}
-              value={draft.questionDebounceMs}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  questionDebounceMs: Number(e.target.value),
-                })
-              }
-            />
-          </label>
-          <label>
-            Floating panel opacity
-            <input
-              type="range"
-              min={0.4}
-              max={1}
-              step={0.05}
-              value={draft.opacity}
-              onChange={(e) =>
-                setDraft({ ...draft, opacity: Number(e.target.value) })
-              }
-            />
-          </label>
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={draft.retainHistory}
-            onChange={(e) =>
-              setDraft({ ...draft, retainHistory: e.target.checked })
-            }
-          />
-          Save question context and interview history locally across restarts
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={draft.alwaysOnTop}
-            onChange={(e) =>
-              setDraft({ ...draft, alwaysOnTop: e.target.checked })
-            }
-          />
-          Keep the floating panel above other windows
-        </label>
-        <p className="muted small">
-          Raw audio is never written to disk. Profile and transcripts are local
-          plaintext SQLite data; only the API key is encrypted. Streamed audio,
-          selected profile excerpts, and messages are processed by Google Gemini
-          under its API terms. Delete saved history and profiles from their
-          respective screens.
-        </p>
-      </div>
-      <div className="card form-card">
-        <h2>Keyboard shortcuts</h2>
-        <p className="muted">
-          Use Electron accelerator syntax. Leave a shortcut empty to disable it.
-          Registration failures are reported.
-        </p>
-        <div className="form-grid">
-          {(
-            Object.keys(draft.shortcuts) as (keyof Settings["shortcuts"])[]
-          ).map((k) => (
-            <label key={k}>
-              {
-                {
-                  toggle: "Show / hide floating panel",
-                  pause: "Pause / resume capture",
-                  chat: "Open manual chat",
-                  copy: "Copy latest answer",
-                }[k]
-              }
-              <input
-                value={draft.shortcuts[k]}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    shortcuts: { ...draft.shortcuts, [k]: e.target.value },
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
-      </div>
-      <div className="card form-card">
-        <h2>Diagnostics</h2>
-        <p className="muted">
-          Timings only. No secrets, audio, or transcript content.
-        </p>
-        <div className="diagnostics">
-          {state.diagnostics.length ? (
-            state.diagnostics.map((d, i) => (
-              <div key={i}>
-                <time>{new Date(d.timestamp).toLocaleTimeString()}</time>
-                <span>{d.event}</span>
-                <strong>
-                  {d.durationMs != null ? `${d.durationMs} ms` : "—"}
-                </strong>
-              </div>
-            ))
-          ) : (
-            <p>No events recorded in this run.</p>
-          )}
-        </div>
-      </div>
-    </form>
   );
 }

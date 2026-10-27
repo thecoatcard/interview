@@ -30,6 +30,10 @@ describe("session orchestration (mocked transport and storage)", () => {
       vi.fn(),
     );
     vi.spyOn(c.live, "start").mockResolvedValue();
+    c.state.settings.codeExecutionEnabled = false;
+    vi.spyOn(c.agentModel, "json").mockRejectedValue(
+      new Error("Mocked model unavailable"),
+    );
   });
   it("prevents duplicate starts and transitions through pause/stop", async () => {
     await c.start();
@@ -65,6 +69,7 @@ describe("session orchestration (mocked transport and storage)", () => {
     );
     await c.start();
     const task = c.answer({ question: "Explain a hash map." });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     c.stop();
     finish(answer);
     await task;
@@ -82,6 +87,7 @@ describe("session orchestration (mocked transport and storage)", () => {
       )
       .mockResolvedValueOnce({ ...answer, question: "Explain a tree." });
     const first = c.answer({ question: "Explain a hash map." });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     await c.answer({ question: "Explain a tree." });
     finish(answer);
     await first;
@@ -96,7 +102,7 @@ describe("session orchestration (mocked transport and storage)", () => {
     );
     await c.chat({ message: "Hi", useContext: false });
     expect(c.state.capture).toBe("STOPPED");
-    expect(c.state.chat.at(-1)?.text).toBe("Hello");
+    expect(c.state.chat.at(-1)?.text).toBe("Hi!");
     expect(c.state.chatBusy).toBe(false);
   });
   it("rejects out-of-session audio without sending it to Live", async () => {
@@ -112,7 +118,16 @@ describe("session orchestration (mocked transport and storage)", () => {
     const id = await c.start();
     c.state.capture = "CAPTURING";
     const send = vi.spyOn(c.live, "sendAudio").mockResolvedValue(true);
-    const generate = vi.spyOn(c.answers, "answer").mockResolvedValue(answer);
+    const generate = vi
+      .spyOn(c.answers, "answer")
+      .mockResolvedValueOnce(answer)
+      .mockResolvedValue({
+        ...answer,
+        question: "Implement a queue.",
+        category: "coding",
+        code: "class Queue { private items: number[] = []; enqueue(value:number){this.items.push(value);} dequeue(){return this.items.shift();} }",
+        language: "TypeScript",
+      });
     const chunk = { sessionId: id, sequence: 0, data: "AAAAAA==" };
     await c.audio(chunk);
     await c.audio(chunk);
@@ -125,7 +140,7 @@ describe("session orchestration (mocked transport and storage)", () => {
       text: "Explain a hash map.",
       final: true,
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
     c.transcript({
       id: "segment-2",
       sessionId: id!,
@@ -133,8 +148,7 @@ describe("session orchestration (mocked transport and storage)", () => {
       text: "Implement a queue.",
       final: true,
     });
-    await Promise.resolve();
-    expect(generate).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
     expect(c.state.transcripts).toHaveLength(2);
   });
 });

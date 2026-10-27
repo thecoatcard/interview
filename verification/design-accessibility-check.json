@@ -1,0 +1,18 @@
+{
+  "syntheticOnly": true,
+  "automatedChecks": {
+    "Overview": [],
+    "Interview": [],
+    "Manual chat": [],
+    "Profile": [],
+    "Agent tools": [],
+    "History": [],
+    "Settings": []
+  },
+  "idleFrames": {
+    "sampleCount": 59,
+    "medianMs": 16.699999999999818,
+    "p95Ms": 16.800000000000182,
+    "note": "One local synthetic idle-frame sample; not a universal frame-rate guarantee or an AI latency benchmark."
+  }
+}

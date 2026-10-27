@@ -1,5 +1,36 @@
 import { z } from "zod";
+import {
+  groundingSchema,
+  codeVerificationSchema,
+  type AgentSnapshot,
+} from "./agent";
 const text = z.string().max(30000);
+export const resumeFactSchema = z.object({
+  category: z.enum([
+    "background",
+    "experience",
+    "skill",
+    "project",
+    "achievement",
+    "education",
+    "certification",
+  ]),
+  title: z.string().max(160),
+  sourceQuote: z.string().min(2).max(3000),
+});
+export const codeLanguages = [
+  "TypeScript",
+  "JavaScript",
+  "Python",
+  "Java",
+  "C++",
+  "C#",
+  "Go",
+  "Rust",
+  "SQL",
+  "Kotlin",
+  "Swift",
+] as const;
 export const modelId = z
   .string()
   .regex(/^gemini-[a-zA-Z0-9.\-]+$/)
@@ -9,8 +40,13 @@ export const profileSchema = z.object({
   role: text.default(""),
   company: text.default(""),
   experience: text.default(""),
+  summary: text.default(""),
+  education: text.default(""),
+  certifications: text.default(""),
   skills: text.default(""),
   resume: text.default(""),
+  resumeFacts: z.array(resumeFactSchema).max(80).default([]),
+  resumeExtractedAt: z.number().nullable().default(null),
   jobDescription: text.default(""),
   projects: text.default(""),
   achievements: text.default(""),
@@ -24,10 +60,25 @@ export const profileSchema = z.object({
   length: z.enum(["Short", "Balanced", "Detailed"]).default("Balanced"),
 });
 export type Profile = z.infer<typeof profileSchema>;
+export const appearanceSchema = z.object({
+  mode: z.enum(["glass", "reduced", "solid"]).default("glass"),
+  surfaceStrength: z.number().min(0.82).max(1).default(0.9),
+  reduceMotion: z.boolean().default(false),
+});
 export const settingsSchema = z.object({
+  appearance: appearanceSchema.default({
+    mode: "glass",
+    surfaceStrength: 0.9,
+    reduceMotion: false,
+  }),
+  defaultCodeLanguage: z.string().trim().min(1).max(100).default("TypeScript"),
   textModel: modelId.default("gemini-3.5-flash-lite"),
   liveModel: modelId.default("gemini-3.8-live"),
   retainHistory: z.boolean().default(false),
+  agentEnabled: z.boolean().default(true),
+  researchEnabled: z.boolean().default(false),
+  codeExecutionEnabled: z.boolean().default(true),
+  responseMode: z.enum(["fast", "thorough"]).default("fast"),
   alwaysOnTop: z.boolean().default(true),
   opacity: z.number().min(0.4).max(1).default(1),
   questionDebounceMs: z.number().int().min(300).max(2000).default(800),
@@ -57,17 +108,30 @@ export const categorySchema = z.enum([
 export const answerSchema = z.object({
   question: z.string().min(1).max(6000),
   category: categorySchema,
+  responseRole: z.enum(["candidate", "technical", "conversational"]).optional(),
   answer: z.string().min(1).max(30000),
   keyPoints: z.array(z.string().max(2000)).max(12),
   code: z.string().max(30000).nullable(),
+  codeExplanation: z.string().max(15000).optional(),
   language: z.string().max(100).nullable(),
   timeComplexity: z.string().max(500).nullable(),
   spaceComplexity: z.string().max(500).nullable(),
   edgeCases: z.array(z.string().max(1000)).max(12),
   clarifyingNotes: z.string().max(3000).nullable(),
   status: z.literal("success"),
+  grounding: groundingSchema.optional(),
+  codeVerification: codeVerificationSchema.optional(),
 });
 export type Answer = z.infer<typeof answerSchema>;
+export type FloatingTurn = {
+  id: string;
+  question: string;
+  answer: Answer | null;
+  source: "interview" | "chat" | "rewrite";
+  status: "pending" | "complete" | "cancelled" | "failed";
+  createdAt: number;
+  error?: string;
+};
 export const conversationContextSchema = z.object({
   version: z.literal(1),
   updatedAt: z.number(),
@@ -96,6 +160,8 @@ export const answerRequestSchema = z.object({
 export const chatRequestSchema = z.object({
   message: z.string().trim().min(1).max(12000),
   useContext: z.boolean().default(true),
+  floating: z.boolean().default(false),
+  codeLanguage: z.string().trim().min(1).max(100).optional(),
 });
 export const audioSchema = z.object({
   data: z
@@ -133,6 +199,7 @@ export type SessionRecord = {
   transcripts: Segment[];
 };
 export type AppState = {
+  agent?: AgentSnapshot;
   profile: Profile;
   settings: Settings;
   hasKey: boolean;
@@ -149,12 +216,33 @@ export type AppState = {
   answer: Answer | null;
   question: string;
   answerBusy: boolean;
+  answerPreview?: string;
+  floatingVisible?: boolean;
+  floatingReply?: Answer | null;
+  floatingHistory?: FloatingTurn[];
+  floatingChatBusy?: boolean;
+  resumeBusy?: boolean;
+  resumeError?: string | null;
   chat: ChatMessage[];
   chatBusy: boolean;
   error: string | null;
   diagnostics: { event: string; timestamp: number; durationMs?: number }[];
 };
 export type Command =
+  | { type: "dismissError" }
+  | { type: "appearance"; value: z.input<typeof appearanceSchema> }
+  | { type: "agentTool"; value: { name: string; args: unknown } }
+  | { type: "note"; value: { text: string; category: string } }
+  | { type: "reviewNote"; value: string }
+  | { type: "deleteNote"; value: string }
+  | { type: "clearNotes" }
+  | { type: "clarify"; value: string }
+  | { type: "importMaterial" }
+  | {
+      type: "saveMaterial";
+      value: { name: string; collection: string; text: string };
+    }
+  | { type: "deleteMaterial"; value: string }
   | { type: "profile"; value: Profile }
   | { type: "settings"; value: Settings }
   | { type: "importKey" }
@@ -163,7 +251,7 @@ export type Command =
   | { type: "liveHealth" }
   | { type: "answer"; value: z.infer<typeof answerRequestSchema> }
   | { type: "cancelAnswer" }
-  | { type: "chat"; value: z.infer<typeof chatRequestSchema> }
+  | { type: "chat"; value: z.input<typeof chatRequestSchema> }
   | { type: "cancelChat" }
   | { type: "clearChat" }
   | { type: "clearContext" }
@@ -180,6 +268,9 @@ export type Command =
   | { type: "float" }
   | { type: "workspace" }
   | { type: "importResume" }
+  | { type: "extractResume"; value: string }
+  | { type: "codeLanguage"; value: string; entryId?: string }
+  | { type: "clearFloatingHistory" }
   | { type: "resetProfile" }
   | { type: "window"; value: "minimize" | "close" | "compact" }
   | { type: "copy"; value: string };

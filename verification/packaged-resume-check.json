@@ -1,0 +1,10 @@
+{
+  "syntheticOnly": true,
+  "checks": {
+    "packagedParserMatchesBuild": true,
+    "txtParsesInPackagedWorker": true,
+    "mdParsesInPackagedWorker": true,
+    "docxParsesInPackagedWorker": true,
+    "pdfParsesInPackagedWorker": true
+  }
+}

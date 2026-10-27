@@ -1,7 +1,8 @@
 # Produces a known speech fixture directly to a file; never opens a microphone or speaker.
+param([string]$Text = 'What is a hash map?', [ValidatePattern('^[a-zA-Z0-9-]+\.wav$')][string]$FileName = 'live-question.wav')
 $taskFixtureDirectory = Join-Path $PSScriptRoot '..\tests\fixtures'
 $null = New-Item -ItemType Directory -Force -Path $taskFixtureDirectory
-$taskSpeechPath = [System.IO.Path]::GetFullPath((Join-Path $taskFixtureDirectory 'live-question.wav'))
+$taskSpeechPath = [System.IO.Path]::GetFullPath((Join-Path $taskFixtureDirectory $FileName))
 $taskVoice = New-Object -ComObject SAPI.SpVoice
 $taskStream = New-Object -ComObject SAPI.SpFileStream
 $taskFormat = New-Object -ComObject SAPI.SpAudioFormat
@@ -10,7 +11,7 @@ try {
   $taskStream.Format = $taskFormat
   $taskStream.Open($taskSpeechPath, 3, $false)
   $taskVoice.AudioOutputStream = $taskStream
-  $null = $taskVoice.Speak('What is a hash map?')
+  $null = $taskVoice.Speak($Text)
   $taskStream.Close()
 } finally {
   $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($taskVoice)

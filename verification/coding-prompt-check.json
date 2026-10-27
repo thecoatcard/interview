@@ -1,0 +1,37 @@
+{
+  "promptVersion": "2026-10-27.3",
+  "syntheticOnly": true,
+  "outcomes": [
+    {
+      "kind": "REST exact reported request, no resume",
+      "codeReturned": true,
+      "walkthroughReturned": true,
+      "noGenericFallback": true,
+      "language": "typescript",
+      "allExecutionCasesPass": true,
+      "elapsedMs": 4085,
+      "errorPresent": false
+    },
+    {
+      "kind": "REST with explicit active constraints and JSON review",
+      "codeReturned": true,
+      "walkthroughReturned": true,
+      "noGenericFallback": true,
+      "language": "typescript",
+      "allExecutionCasesPass": true,
+      "elapsedMs": 4341,
+      "errorPresent": false
+    },
+    {
+      "kind": "SDK answer path used by Live",
+      "codeReturned": true,
+      "walkthroughReturned": true,
+      "noGenericFallback": true,
+      "language": "TypeScript",
+      "allExecutionCasesPass": true,
+      "elapsedMs": 4760,
+      "errorPresent": false
+    }
+  ],
+  "explanationWorks": true
+}

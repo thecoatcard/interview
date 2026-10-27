@@ -1,0 +1,88 @@
+{
+  "syntheticOnly": true,
+  "models": {
+    "text": "gemini-3.5-flash-lite",
+    "live": "gemini-3.8-live"
+  },
+  "checks": {
+    "technicalAnswer": true,
+    "personalAnswerReviewed": true,
+    "unsupportedClaimsRejected": true,
+    "restFollowUp": true,
+    "actualSandbox": true
+  },
+  "samples": [
+    {
+      "kind": "technical",
+      "answer": {
+        "question": "When would you choose a message queue rather than synchronous HTTP?",
+        "category": "system-design",
+        "answer": "I choose a message queue over synchronous HTTP when decoupling services, handling traffic spikes, or guaranteeing asynchronous delivery is required. Synchronous HTTP ties client request lifecycles directly to server processing, which causes bottlenecks if downstream dependencies slow down or fail. A message queue buffers requests, allowing producers to publish events instantly and consumers to process them at a controlled rate. The primary tradeoff is introducing eventual consistency and operational complexity, such as managing dead-letter queues and monitoring broker health, which requires careful error handling to prevent message loss.",
+        "keyPoints": [
+          "Decouples producer and consumer services for independent scaling.",
+          "Buffers traffic spikes to protect downstream systems from overload.",
+          "Introduces eventual consistency and requires careful error handling."
+        ],
+        "code": null,
+        "language": null,
+        "timeComplexity": null,
+        "spaceComplexity": null,
+        "edgeCases": [],
+        "clarifyingNotes": "Message queues shift temporal coupling to spatial coupling, trading immediate response validation for system resilience.",
+        "status": "success",
+        "grounding": {
+          "status": "not-personal",
+          "warnings": [],
+          "evidenceIds": []
+        }
+      }
+    },
+    {
+      "kind": "personal",
+      "answer": {
+        "question": "Tell me about a performance improvement you delivered.",
+        "category": "behavioral",
+        "answer": "On the API Platform project, I delivered a performance improvement by reducing p95 latency by 35% through SQL query optimization. I analyzed slow-performing queries within our Spring Boot APIs, identified bottlenecks, and restructured the database interactions to execute more efficiently under load.",
+        "keyPoints": [
+          "Delivered a 35% reduction in p95 latency on the API Platform project.",
+          "Optimized SQL queries within Spring Boot APIs to resolve performance bottlenecks.",
+          "Focused on backend query efficiency to improve response times."
+        ],
+        "code": null,
+        "language": null,
+        "timeComplexity": null,
+        "spaceComplexity": null,
+        "edgeCases": [],
+        "clarifyingNotes": null,
+        "status": "success",
+        "grounding": {
+          "status": "evidence-linked",
+          "warnings": [],
+          "evidenceIds": [
+            "profile:resume:06031e46dc73d943"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "deliberate-unsupported-claim",
+      "review": {
+        "safe": false,
+        "warnings": [
+          "Past-work use of indexes is not documented; a skills list alone does not establish project use.",
+          "The candidate claims personal experience leading 50 engineers and reducing latency by 80%, but there is no supporting evidence in the resumeEvidence.",
+          "Personal assertion has no valid candidate evidence quote."
+        ],
+        "evidenceIds": [],
+        "personal": true,
+        "clarification": null
+      }
+    },
+    {
+      "kind": "REST follow-up",
+      "answer": "When an asynchronous operation must not be processed twice, I use an idempotent consumer pattern backed by a unique identifier, such as a transaction or message ID. The consumer checks a persistent data store or distributed cache like Redis to see if the ID has already been processed before executing the business logic. If it exists, the duplicate message is acknowledged and discarded.\n\nThe main tradeoff is the added storage overhead and complexity of maintaining state across message retries, plus handling race conditions if duplicate events arrive concurrently."
+    }
+  ],
+  "durationMs": 10791,
+  "complete": true
+}

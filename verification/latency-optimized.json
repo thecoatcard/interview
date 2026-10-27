@@ -1,0 +1,69 @@
+{
+  "syntheticOnly": true,
+  "mode": "fast",
+  "firstAnswerMs": 6446,
+  "firstUsefulMs": 6446,
+  "answerReturned": true,
+  "firstVerificationStatus": "pending",
+  "generationRequestsBeforeReady": 1,
+  "auxiliaryRequestsStartedBeforeReady": 0,
+  "diagnostics": [
+    {
+      "event": "generation-started",
+      "timestamp": 1793037293249
+    },
+    {
+      "event": "answer-generation",
+      "timestamp": 1793037299689,
+      "durationMs": 6401
+    },
+    {
+      "event": "answer-review",
+      "timestamp": 1793037299692,
+      "durationMs": 3
+    },
+    {
+      "event": "answer-ready",
+      "timestamp": 1793037299692,
+      "durationMs": 6443
+    },
+    {
+      "event": "background-code-checks-started",
+      "timestamp": 1793037299696
+    },
+    {
+      "event": "background-code-checks-ready",
+      "timestamp": 1793037304135,
+      "durationMs": 4439
+    }
+  ],
+  "completeMs": 10926,
+  "finalVerification": {
+    "status": "passed",
+    "executed": true,
+    "runtime": "QuickJS WebAssembly; synchronous JS/TS only; 16 MB heap; 750 ms CPU deadline; no host access",
+    "tests": [
+      {
+        "name": "Normal positive number",
+        "passed": true,
+        "actual": "42"
+      },
+      {
+        "name": "Normal negative number",
+        "passed": true,
+        "actual": "-10"
+      },
+      {
+        "name": "Zero value",
+        "passed": true,
+        "actual": "0"
+      },
+      {
+        "name": "Decimal number",
+        "passed": true,
+        "actual": "3"
+      }
+    ],
+    "diagnostics": []
+  }
+}

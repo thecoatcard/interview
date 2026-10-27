@@ -1,0 +1,10 @@
+{
+  "checks": {
+    "packagedMainMatchesBuild": true,
+    "packagedWorkerMatchesBuild": true,
+    "packagedWasmExecutes": true,
+    "packagedGuestHasNoHostApis": true,
+    "packagedTypeInspection": true
+  },
+  "runtime": "QuickJS WebAssembly; synchronous JS/TS only; 16 MB heap; 750 ms CPU deadline; no host access"
+}

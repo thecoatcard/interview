@@ -44,6 +44,7 @@ export function normalizeAnswer(raw: string, question: string): Answer {
       : value.category;
   const parsed = answerSchema.safeParse({
     question,
+    responseRole: value.responseRole,
     category:
       category === undefined || category === null || category === ""
         ? classifyQuestion(question)
@@ -52,6 +53,7 @@ export function normalizeAnswer(raw: string, question: string): Answer {
       typeof value.answer === "string" ? value.answer.trim() : value.answer,
     keyPoints: value.keyPoints ?? [],
     code: optionalText(value.code),
+    codeExplanation: value.codeExplanation,
     language: optionalText(value.language),
     timeComplexity: optionalText(value.timeComplexity),
     spaceComplexity: optionalText(value.spaceComplexity),

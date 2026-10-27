@@ -1,5 +1,22 @@
 import { build } from "esbuild";
 await build({
+  entryPoints: ["src/services/interview/resume-worker.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  outfile: "dist/main/resume-worker.cjs",
+  external: ["pdfjs-dist"],
+  sourcemap: true,
+});
+await build({
+  entryPoints: ["src/services/agent/code-worker.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  outfile: "dist/main/code-worker.cjs",
+  sourcemap: true,
+});
+await build({
   entryPoints: ["src/services/gemini/live-worker.ts"],
   bundle: true,
   platform: "node",
@@ -13,7 +30,7 @@ await build({
   platform: "node",
   format: "cjs",
   outfile: "dist/main/main.cjs",
-  external: ["electron", "node:sqlite"],
+  external: ["electron", "node:sqlite", "quickjs-emscripten", "typescript"],
   sourcemap: true,
 });
 await build({

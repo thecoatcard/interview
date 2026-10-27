@@ -4,7 +4,6 @@ import {
   GoogleGenAI,
   type Session,
   type LiveServerMessage,
-  FunctionResponseScheduling,
 } from "@google/genai";
 const port = parentPort!;
 let session: Session | undefined;
@@ -25,6 +24,8 @@ port.on("message", (message) => {
         turnComplete: true,
       });
     if (message.type === "close") session.close();
+    if (message.type === "toolResult")
+      session.sendToolResponse({ functionResponses: message.responses });
   } catch {
     port.postMessage({ type: "sendError" });
   }
@@ -40,16 +41,6 @@ void ai.live
     callbacks: {
       onmessage: (message: LiveServerMessage) => {
         port.postMessage({ type: "message", message });
-        const calls = message.toolCall?.functionCalls;
-        if (calls?.length && session)
-          session.sendToolResponse({
-            functionResponses: calls.map((call) => ({
-              id: call.id,
-              name: call.name,
-              response: { received: true },
-              scheduling: FunctionResponseScheduling.SILENT,
-            })),
-          });
       },
       onerror: () => port.postMessage({ type: "socketError" }),
       onclose: (e) => {

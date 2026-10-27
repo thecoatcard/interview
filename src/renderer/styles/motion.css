@@ -1,0 +1,171 @@
+@keyframes content-enter {
+  from {
+    opacity: 0.55;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes window-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes response-enter {
+  from {
+    opacity: 0.35;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes working-glow {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.shell,
+.floating {
+  animation: window-enter 260ms var(--ease) both;
+}
+.page-heading,
+.agent-workspace > .card,
+.tool-tile,
+details[open] > :not(summary) {
+  animation: content-enter 200ms var(--ease) both;
+}
+.tool-tile:nth-child(3n + 2) {
+  animation-duration: 240ms;
+}
+.tool-tile:nth-child(3n) {
+  animation-duration: 280ms;
+}
+.message,
+.float-turn,
+.tool-output,
+.agent-note {
+  animation: response-enter 220ms var(--ease) both;
+}
+.markdown > p,
+.markdown > ul,
+.markdown > ol,
+.markdown > pre,
+.markdown > h2,
+.markdown > h3,
+.float-focus-code {
+  animation: response-enter 180ms var(--ease) both;
+}
+.float-turn[data-status="pending"] .float-pending,
+.tool-running svg,
+.skeleton {
+  animation: working-glow 1400ms ease-in-out infinite;
+}
+.float-turn[data-status="pending"] .markdown::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 12px;
+  margin-left: 5px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: working-glow 1000ms ease-in-out infinite;
+}
+.tool-tile {
+  transition:
+    border-color 160ms,
+    box-shadow 160ms;
+}
+.tool-tile:hover {
+  border-color: #bfef8a48;
+  box-shadow: 0 12px 32px #0003;
+}
+.tabs button,
+nav button,
+.switch-track {
+  transition:
+    background 140ms,
+    color 140ms,
+    border-color 140ms;
+}
+.main-content > .hero,
+.main-content > .card,
+.settings-panel:not([hidden]),
+.preserved-page:not([hidden]) > form,
+.float-empty {
+  animation: content-enter var(--motion-enter) var(--ease) both;
+}
+.toast {
+  animation: content-enter 140ms var(--ease) both;
+}
+.float-focus-answer[data-ready="true"] {
+  animation: content-enter 130ms var(--ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+:root[data-appearance="solid"] .floating,
+:root[data-appearance="reduced"] .floating {
+  backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .floating {
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+  .card,
+  .floating,
+  .sidebar,
+  .settings-panel,
+  .save-bar {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    border: 1px solid ButtonText;
+  }
+  .switch-row input {
+    opacity: 1;
+    position: static;
+    width: 20px;
+    height: 20px;
+  }
+  .switch-track {
+    display: none;
+  }
+}

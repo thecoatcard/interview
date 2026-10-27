@@ -1,0 +1,374 @@
+import { useEffect, useLayoutEffect, useRef, useState, memo } from "react";
+import {
+  codeLanguages,
+  type Answer,
+  type FloatingTurn,
+} from "../shared/contracts";
+import { requestedProgrammingLanguage } from "../shared/code-language";
+import { Code, RichText } from "./components";
+import { Icon } from "./ui";
+import { useReducedMotion } from "./hooks";
+function CopyButton({
+  text,
+  code = false,
+  onCopy,
+}: {
+  text: string;
+  code?: boolean;
+  onCopy: (text: string) => Promise<unknown>;
+}) {
+  const [status, setStatus] = useState("Copy");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <button
+      className="float-copy"
+      aria-label={code ? "Copy code" : status}
+      disabled={!text}
+      onClick={async () => {
+        clearTimeout(timer.current);
+        try {
+          await onCopy(text);
+          setStatus("Copied");
+        } catch {
+          setStatus("Copy failed");
+        }
+        timer.current = setTimeout(() => setStatus("Copy"), 1600);
+      }}
+    >
+      <Icon name={status === "Copied" ? "check" : "copy"} size={14} />
+      <span>{status === "Copy" && code ? "Copy code" : status}</span>
+    </button>
+  );
+}
+
+const TurnCard = memo(function TurnCard({
+  turn,
+  pendingPreview,
+  busy,
+  defaultLanguage,
+  onCopy,
+  onLanguage,
+}: {
+  turn: FloatingTurn;
+  pendingPreview?: string;
+  busy: boolean;
+  defaultLanguage: string;
+  onCopy: (text: string) => Promise<unknown>;
+  onLanguage: (language: string, id?: string) => Promise<unknown>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const answer = turn.answer;
+  const body = answer?.answer || pendingPreview;
+  const code = answer?.code;
+  const language =
+    requestedProgrammingLanguage(answer?.language ?? "") ??
+    answer?.language ??
+    defaultLanguage;
+  return (
+    <article
+      className="float-turn"
+      data-turn-id={turn.id}
+      data-status={turn.status}
+      aria-label={turn.question}
+    >
+      <header className="float-focus-question">
+        <div>
+          <span className="float-label">
+            {turn.source === "interview"
+              ? "INTERVIEW QUESTION"
+              : turn.source === "rewrite"
+                ? "CODE REWRITE"
+                : "QUESTION"}
+          </span>
+          <h2 className={expanded ? "expanded" : ""}>{turn.question}</h2>
+          {turn.question.length > 110 && (
+            <button
+              className="question-expand"
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? "Show less" : "Full question"}
+            </button>
+          )}
+        </div>
+        <CopyButton
+          text={
+            body
+              ? [turn.question, body, code, answer?.codeExplanation]
+                  .filter(Boolean)
+                  .join("\n\n")
+              : ""
+          }
+          onCopy={onCopy}
+        />
+      </header>
+      <section
+        className="float-focus-answer"
+        data-ready={turn.status === "complete"}
+      >
+        <span className="float-label">
+          {pendingPreview && !answer ? "ANSWER PREVIEW" : "ANSWER"}
+        </span>
+        {body ? (
+          <RichText text={body} />
+        ) : (
+          <p
+            className="float-pending"
+            role={turn.status === "pending" ? "status" : undefined}
+          >
+            {turn.status === "pending"
+              ? "Preparing your response…"
+              : turn.status === "cancelled"
+                ? "Response cancelled. Your question is kept here."
+                : turn.error ||
+                  "The response could not be prepared. Ask again to retry."}
+          </p>
+        )}
+      </section>
+      {code && (
+        <section className="float-focus-code">
+          <div className="float-code-heading">
+            <span className="float-language-select">
+              <select
+                aria-label="Code language"
+                disabled={busy}
+                value={language}
+                onChange={(e) =>
+                  void onLanguage(
+                    e.target.value,
+                    turn.id === "current" ? undefined : turn.id,
+                  )
+                }
+              >
+                {[...new Set([...codeLanguages, language])].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+              <Icon name="chevron" size={13} />
+            </span>
+            <span
+              className={
+                "float-code-status " + (answer?.codeVerification?.status ?? "")
+              }
+            >
+              {
+                {
+                  pending: "Testing…",
+                  passed: "Tests passed",
+                  failed: "Tests failed",
+                  unavailable: "Not tested",
+                }[answer?.codeVerification?.status ?? "unavailable"]
+              }
+            </span>
+            <CopyButton text={code} code onCopy={onCopy} />
+          </div>
+          <Code code={code} language={answer?.language} />
+        </section>
+      )}
+      {code && answer?.codeExplanation && (
+        <section className="float-code-walkthrough">
+          <span className="float-label">CODE WALKTHROUGH</span>
+          <RichText text={answer.codeExplanation} />
+        </section>
+      )}
+    </article>
+  );
+});
+export function FloatingAnswer({
+  question,
+  answer,
+  history,
+  busy,
+  preview = "",
+  onCopy,
+  onChat,
+  onLanguage,
+  onCancel,
+  onClear,
+  defaultLanguage,
+  chatBusy = false,
+}: {
+  question: string;
+  answer: Answer | null;
+  history?: FloatingTurn[];
+  busy: boolean;
+  preview?: string;
+  onCopy: (text: string) => Promise<unknown>;
+  onChat: (text: string) => Promise<boolean>;
+  onLanguage: (language: string, id?: string) => Promise<unknown>;
+  onCancel: () => void;
+  onClear: () => Promise<unknown>;
+  defaultLanguage: string;
+  chatBusy?: boolean;
+}) {
+  const [message, setMessage] = useState("");
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const reducedMotion = useReducedMotion();
+  const turns: FloatingTurn[] = history?.length
+    ? history
+    : question
+      ? [
+          {
+            id: "current",
+            question,
+            answer,
+            source: "interview",
+            status: busy ? "pending" : answer ? "complete" : "cancelled",
+            createdAt: 0,
+          },
+        ]
+      : [];
+  const latest = turns.at(-1);
+  // Scroll on new questions and completed responses; ordinary status broadcasts never reset a reader's position.
+  const arrival = latest
+    ? latest.id +
+      ":" +
+      latest.status +
+      ":" +
+      (latest.answer?.answer.length ?? 0)
+    : "empty";
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    const target = node?.querySelector<HTMLElement>(".float-turn:last-child");
+    if (node && target)
+      node.scrollTo({
+        top: target.offsetTop - node.offsetTop,
+        behavior:
+          reducedMotion || document.documentElement.dataset.motion === "reduced"
+            ? "instant"
+            : "smooth",
+      });
+  }, [arrival, reducedMotion]);
+  useEffect(() => {
+    if (textarea.current) {
+      textarea.current.style.height = "auto";
+      textarea.current.style.height =
+        Math.min(88, textarea.current.scrollHeight) + "px";
+    }
+  }, [message]);
+  return (
+    <section
+      className="float-focus float-conversation"
+      aria-label="Question and answer"
+    >
+      <header className="float-history-heading">
+        <div>
+          <h1>Conversation</h1>
+          <span>
+            {turns.length
+              ? turns.length + (turns.length === 1 ? " question" : " questions")
+              : "Live answers & follow-ups"}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="float-clear"
+          aria-label="Clear conversation"
+          disabled={!turns.length}
+          onClick={() => void onClear()}
+        >
+          <Icon name="clear" size={14} />
+          <span>Clear</span>
+        </button>
+      </header>
+      <div
+        className="float-focus-content"
+        ref={scroller}
+        aria-label="Conversation history"
+        role="log"
+        aria-live="off"
+      >
+        <div className="float-history-list">
+          {turns.length ? (
+            turns.map((turn, i) => (
+              <TurnCard
+                key={turn.id}
+                turn={turn}
+                busy={busy}
+                defaultLanguage={defaultLanguage}
+                onCopy={onCopy}
+                onLanguage={onLanguage}
+                pendingPreview={
+                  i === turns.length - 1 && turn.status === "pending"
+                    ? preview
+                    : undefined
+                }
+              />
+            ))
+          ) : (
+            <div className="float-empty">
+              <Icon name="Agent tools" size={26} />
+              <h2>Ready when you are.</h2>
+              <p>
+                Live answers and follow-up chats stay here until you clear the
+                conversation.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="float-state" role="status">
+        {busy ? (
+          <>
+            <span className="activity-indicator" />
+            {chatBusy ? "Preparing follow-up…" : "Preparing answer…"}
+          </>
+        ) : (
+          ""
+        )}
+      </div>
+      <form
+        className="float-chat"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!message.trim() || busy) return;
+          const sent = message.trim();
+          setMessage("");
+          void onChat(sent)
+            .then((ok) => {
+              if (!ok) setMessage((current) => current || sent);
+            })
+            .catch(() => setMessage((current) => current || sent));
+        }}
+      >
+        <textarea
+          ref={textarea}
+          aria-label="Chat follow-up"
+          placeholder="Ask a follow-up…"
+          rows={1}
+          maxLength={12000}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        {chatBusy ? (
+          <button type="button" onClick={onCancel}>
+            <Icon name="stop" size={14} />
+            <span>Stop</span>
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || !message.trim()}
+          >
+            <Icon name="send" size={16} />
+            <span>Send</span>
+          </button>
+        )}
+      </form>
+    </section>
+  );
+}

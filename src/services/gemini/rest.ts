@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ChatMessage } from "../../shared/contracts";
 import { GeminiError, GeminiErrorHandler } from "./errors";
 import { requireRestModel } from "./config";
+import { textThinking } from "../interview/latency";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
 const candidateSchema = z.object({
@@ -171,6 +172,10 @@ export class GeminiTextService {
     system: string,
     signal: AbortSignal,
     delta: (value: string) => void,
+    options?: {
+      maxOutputTokens?: number;
+      responseJsonSchema?: Record<string, unknown>;
+    },
   ): Promise<string> {
     const scoped = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
     const response = await this.open(
@@ -181,7 +186,16 @@ export class GeminiTextService {
           parts: [{ text: m.text }],
         })),
         systemInstruction: { parts: [{ text: system }] },
-        generationConfig: { maxOutputTokens: 8192 },
+        generationConfig: {
+          ...(options?.responseJsonSchema
+            ? {
+                responseMimeType: "application/json",
+                responseJsonSchema: options.responseJsonSchema,
+              }
+            : {}),
+          maxOutputTokens: options?.maxOutputTokens ?? 8192,
+          ...textThinking(model),
+        },
       },
       scoped,
     );

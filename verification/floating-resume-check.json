@@ -1,0 +1,23 @@
+{
+  "version": "0.4.0",
+  "date": "2026-10-27",
+  "syntheticDataOnly": true,
+  "automatedTests": 144,
+  "electronAcceptanceTests": 7,
+  "checks": {
+    "floatingRestChat": true,
+    "codeLanguageRewrite": true,
+    "defaultLanguagePersists": true,
+    "nativeDocxImportAndGeminiExtraction": true,
+    "resumeFactsSurviveRestartWithHistoryOff": true,
+    "sourceQuoteValidation": true,
+    "relatedMeasuredResultRetrieved": true,
+    "personalChatIndependentlyReviewed": true,
+    "allAppWindowsContentProtected": true
+  },
+  "limitations": [
+    "Scanned image-only PDFs need searchable text; OCR is not included.",
+    "Installer is unsigned.",
+    "OS content protection is requested; third-party screen-share behavior depends on OS/capture software."
+  ]
+}

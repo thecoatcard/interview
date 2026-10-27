@@ -1,0 +1,32 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "syntheticOnly": true,
+  "checks": {
+    "allNonempty": true,
+    "documentedMetricPresent": true,
+    "missingLeadershipRequestsClarification": false,
+    "restFollowUpReturned": true
+  },
+  "samples": [
+    {
+      "question": "When would you choose a message queue instead of a synchronous HTTP call?",
+      "answer": "I would choose a message queue over a synchronous HTTP call whenever I need to decouple services, handle traffic spikes asynchronously, or guarantee reliable delivery for operations that do not require an immediate response. For example, if a user uploads a profile picture, the API gateway can accept the upload quickly, push a processing job to a queue like RabbitMQ or SQS, and return a success response immediately while a background worker resizes the image. This prevents slow downstream dependencies from blocking the client thread. The primary tradeoff is introducing eventual consistency and operational complexity, since you now have to handle message retries, dead-letter queues, and monitoring asynchronous worker health.",
+      "words": 110
+    },
+    {
+      "question": "Tell me about a performance improvement you delivered.",
+      "answer": "I recently improved backend performance by reducing our API's p95 latency by 35% through targeted SQL query optimization. When I noticed that several endpoints in our Spring Boot application were responding slowly under load, I investigated the database interaction layer and found a few unoptimized queries that were missing proper indexing and causing excessive table scans. By restructuring those queries and adding the necessary indexes, we significantly lowered database response times and improved the overall throughput of the service.",
+      "words": 79
+    },
+    {
+      "question": "Tell me about leading 50 engineers to deliver a migration.",
+      "answer": "Since my background is focused on backend engineering like building Spring Boot APIs and optimizing SQL queries rather than managing large organizations, I haven't led a group of 50 engineers through a migration. My experience centers on individual technical contributions, such as reducing p95 latency by 35 percent through targeted query optimization. If I were stepping into a large-scale migration coordination role, I would start by establishing clear technical milestones, defining ownership domains across subteams, and setting up daily cross-functional syncs to track dependencies and risks.",
+      "words": 86
+    },
+    {
+      "question": "What if that asynchronous operation must not be processed twice?",
+      "answer": "When an asynchronous operation must not be processed twice, I would implement idempotency on the consumer side by tracking processed message IDs in a database or distributed cache like Redis. For example, before resizing the profile picture, the worker checks if the unique upload ID has already been marked as processed, and if so, safely drops the duplicate message. The key tradeoff here is that standard message queues like SQS provide at-least-once delivery, so guaranteeing exactly-once semantics requires adding deduplication storage and handling race conditions, which increases architectural complexity and can introduce a performance bottleneck at the database layer.",
+      "words": 99
+    }
+  ]
+}
