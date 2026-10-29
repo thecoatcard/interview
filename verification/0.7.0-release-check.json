@@ -1,0 +1,52 @@
+{
+  "version": "0.7.0",
+  "clientDate": "2026-10-27",
+  "promptVersion": "2026-10-27.5",
+  "unitTestsPassed": 238,
+  "desktopScenariosVerified": 14,
+  "desktopFullRunPassed": 13,
+  "desktopRunNote": "Final full run passed 13/14 scenarios. Resume extraction failed in that run; its isolated rerun passed on the same build. Tutor screen/voice/code/test/note flow and Java compiler-error repair passed in the final full run.",
+  "syntheticDataOnly": true,
+  "rendererMatchesBuild": true,
+  "preloadMatchesBuild": true,
+  "liveWorkerMatchesBuild": true,
+  "packagedAgentChecks": {
+    "checks": {
+      "packagedMainMatchesBuild": true,
+      "packagedWorkerMatchesBuild": true,
+      "packagedWasmExecutes": true,
+      "packagedGuestHasNoHostApis": true,
+      "packagedTypeInspection": true
+    },
+    "runtime": "QuickJS WebAssembly; synchronous JS/TS only; 16 MB heap; 750 ms CPU deadline; no host access"
+  },
+  "packagedResumeChecks": {
+    "syntheticOnly": true,
+    "checks": {
+      "packagedParserMatchesBuild": true,
+      "txtParsesInPackagedWorker": true,
+      "mdParsesInPackagedWorker": true,
+      "docxParsesInPackagedWorker": true,
+      "pdfParsesInPackagedWorker": true
+    }
+  },
+  "verifiedBehaviors": [
+    "Tutor selected-screen observation, two-way voice, displayed code, isolated tests and actual note creation",
+    "Fresh shared image anchored directly to typed tutor turns",
+    "Tutor folder scope rejects traversal, linked paths and overwrites",
+    "Tutor stop disables sharing and microphone and interrupts playback",
+    "LeetCode 3963 keeps the verified grid task instead of substituting Two Sum",
+    "Pasted Java driver error preserves String[] createGrid(int,int); generated Java compiled with annotation processing disabled",
+    "Optional technical review warnings do not erase a revised useful answer"
+  ],
+  "computerUsePlan": "docs/ai-tutor-computer-use-plan.md",
+  "computerActuationImplemented": false,
+  "installerBytes": 162045559,
+  "installerSha256": "4cbaa3183fd6907e4637873f8a8767694e74af157c4db4a21d588f03d30d74a5",
+  "limitations": [
+    "Unsigned installer.",
+    "Desktop mouse/keyboard/window/browser actuation is proposed, not enabled.",
+    "Tutor conversation and folder selection are retained in memory for the app run; created files persist.",
+    "Live service/model behavior can vary; one extraction check required an isolated rerun."
+  ]
+}

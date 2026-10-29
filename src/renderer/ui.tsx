@@ -1,9 +1,72 @@
-import { useId, type ReactNode } from "react";
+import { useState, useRef, useId, type ReactNode } from "react";
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
     close: <path d="m6 6 12 12M18 6 6 18" />,
+    menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+    split: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M12 3v18" />
+      </>
+    ),
+    taskbar: (
+      <>
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+        <path d="M2 15h20M6 17h2" />
+      </>
+    ),
+    tray: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M7 13h3l1.5 2h5l1.5-2H21" />
+      </>
+    ),
     code: <path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18" />,
+    download: (
+      <>
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+      </>
+    ),
+    edit: (
+      <>
+        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+      </>
+    ),
+    tag: (
+      <>
+        <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01" />
+      </>
+    ),
+    search: (
+      <>
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.35-4.35" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </>
+    ),
+    clock: (
+      <>
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 6v6l4 2" />
+      </>
+    ),
+    mic: (
+      <>
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8" />
+      </>
+    ),
+    "AI Tutor": (
+      <>
+        <path d="m2 8 10-5 10 5-10 5-10-5ZM6 10v7c4 4 8 4 12 0v-7M22 8v9" />
+      </>
+    ),
     refresh: <path d="M20 7V2l-3 3a9 9 0 1 0 3 12M20 2v5h-5" />,
     minimize: <path d="M5 12h14" />,
     pause: (
@@ -181,5 +244,54 @@ export function TabBar({
         </button>
       ))}
     </div>
+  );
+}
+
+export function ConfirmButton({
+  label,
+  confirmLabel = "Confirm",
+  onConfirm,
+  className = "",
+  ariaLabel,
+  icon,
+}: {
+  label?: ReactNode;
+  confirmLabel?: string;
+  onConfirm: () => void;
+  className?: string;
+  ariaLabel?: string;
+  icon?: string;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (confirming) {
+      if (timer.current) clearTimeout(timer.current);
+      setConfirming(false);
+      onConfirm();
+    } else {
+      setConfirming(true);
+      timer.current = setTimeout(() => setConfirming(false), 3500);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className={`${className} ${confirming ? "confirming" : ""}`}
+      onClick={handleClick}
+      aria-label={ariaLabel || (typeof label === "string" ? label : undefined)}
+    >
+      {confirming ? (
+        <span>{confirmLabel}</span>
+      ) : (
+        <>
+          {icon && <Icon name={icon} size={15} />}
+          {label}
+        </>
+      )}
+    </button>
   );
 }

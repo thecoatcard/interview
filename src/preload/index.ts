@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, AppState, Command } from "../shared/contracts";
 const api: Bridge = {
+  onTutorAudio: (cb) => {
+    const listener = (
+      _: unknown,
+      audio: import("../shared/tutor").TutorAudio,
+    ) => cb(audio);
+    ipcRenderer.on("copilot:tutor-audio", listener);
+    return () => ipcRenderer.removeListener("copilot:tutor-audio", listener);
+  },
   state: () => ipcRenderer.invoke("copilot:state"),
   command: <T>(command: Command) =>
     ipcRenderer.invoke("copilot:command", command) as ReturnType<

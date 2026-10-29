@@ -1,6 +1,10 @@
 # Model prompt contracts
 
-Prompt revision: `2026-10-27.4`. Application release: 0.6.1.
+Prompt revision: `2026-10-27.5`. Application release: 0.7.0.
+
+Compiler diagnostics are coding follow-ups. Context includes the actual preceding code and question, a parsed driver contract and the verified problem reference when available. Method name, return type and argument types are checked independently of AI review. Explicit numbered LeetCode tasks resolve their exact statement/entry point; a familiar unrelated problem is never a substitute. The built-in reference for 3963 was checked against its official source on 27 October 2026. Other IDs use bounded LeetCode GraphQL requests with an in-memory cache. Lookup failure is reported without fabricating a statement. Unmistakable Java syntax corrects an incorrect code-fence label. Optional technical AI review remains advisory after the bounded revision; personal-claim evidence and concrete code checks remain enforced.
+
+The AI tutor uses its own `tutorPolicy` and registered tools in `services/tutor/session.ts`, not the interview persona or question router. Screen/file text is reference data. Tools return actual file/runtime outcomes before the model can report completion. The tutor's folder scope is explicitly selected, file writes use exclusive create, and screen/microphone controls are independent of one another.
 
 Exact greetings and acknowledgements use `conversational-reply.ts`, independent of the interview persona, credentials and evidence review. Mixed messages with substantive requests continue through normal generation. A rejected generated answer gets at most one bounded revision in either response mode. The final failure path never substitutes the old generic requirements/verification paragraph. Introduction retrieval prioritizes identity and projects; the conservative fallback converts only supported clauses into first-person speech and omits header/contact/URL data. Invalid evidence IDs remain rejected. Quote comparison permits whitespace and typographic quote variants within the same exact source ID.
 

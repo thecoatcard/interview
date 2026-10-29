@@ -73,7 +73,7 @@ details[open] > :not(summary) {
 .skeleton {
   animation: working-glow 1400ms ease-in-out infinite;
 }
-.float-turn[data-status="pending"] .markdown::after {
+.float-turn[data-status="pending"]:not([data-streaming="true"]) .markdown::after {
   content: "";
   display: inline-block;
   width: 5px;

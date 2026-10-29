@@ -1,0 +1,59 @@
+{
+  "version": "0.8.0",
+  "clientDate": "2026-10-27",
+  "unitTestsPassed": 246,
+  "unitTestFiles": 28,
+  "buildTypecheckLintPassed": true,
+  "localDesktopScenariosVerified": 6,
+  "localFullRunPassed": 5,
+  "localRunNote": "Five of six non-provider desktop scenarios passed together; native control passed in an isolated rerun after Windows denied foreground focus in the broader run.",
+  "computerActuationImplemented": true,
+  "computerToolCount": 24,
+  "autoCodePopupImplemented": true,
+  "primaryLivePopupFlowVerified": true,
+  "liveFallbackModel": "gemini-3.8-live-extended-thinking",
+  "restFallbackModel": "gemini-3.1-flash-lite",
+  "providerFallbackEndToEndVerified": false,
+  "providerNote": "One extended-thinking run connected and produced audio but did not complete tool calls. Later minimal Live checks failed with NETWORK; the REST fallback attempt timed out. Do not interpret routing unit tests as provider integration proof.",
+  "packagedComputerChecks": {
+    "readOnly": true,
+    "checks": {
+      "mainMatchesBuild": true,
+      "preloadMatchesBuild": true,
+      "liveWorkerMatchesBuild": true,
+      "helperMatchesBuild": true,
+      "rendererMatchesBuild": true,
+      "packagedHelperReadsDisplay": true,
+      "packagedHelperReadsWindowInventory": true
+    }
+  },
+  "packagedAgentChecks": {
+    "checks": {
+      "packagedMainMatchesBuild": true,
+      "packagedWorkerMatchesBuild": true,
+      "packagedWasmExecutes": true,
+      "packagedGuestHasNoHostApis": true,
+      "packagedTypeInspection": true
+    },
+    "runtime": "QuickJS WebAssembly; synchronous JS/TS only; 16 MB heap; 750 ms CPU deadline; no host access"
+  },
+  "packagedResumeChecks": {
+    "syntheticOnly": true,
+    "checks": {
+      "packagedParserMatchesBuild": true,
+      "txtParsesInPackagedWorker": true,
+      "mdParsesInPackagedWorker": true,
+      "docxParsesInPackagedWorker": true,
+      "pdfParsesInPackagedWorker": true
+    }
+  },
+  "installerBytes": 162155295,
+  "installerSha256": "a2c41a5097c297b6e7092ecb0b5b8917656d122eab0869ddddc581e21a98f600",
+  "limitations": [
+    "Unsigned installer.",
+    "Native input requires Windows foreground access and ordinary process integrity; blocked focus returns an error.",
+    "OCR, dragging, arbitrary launch, tab management, destructive file and dialog automation are not implemented.",
+    "Provider fallback integration remains unverified; errors are surfaced and retries are bounded.",
+    "Failover revokes control and input capture; user must re-enable those capabilities."
+  ]
+}

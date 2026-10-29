@@ -2,6 +2,35 @@ import { Icon, TabBar } from "./ui";
 import Markdown from "react-markdown";
 import { lazy, Suspense, useState, memo, useId } from "react";
 import type { Answer } from "../shared/contracts";
+import { supportedCodeLanguages } from "../shared/code-language";
+
+export function answerToMarkdown(answer: Answer): string {
+  const parts: string[] = [
+    `# ${answer.question}`,
+    `**Category**: ${answer.category} | **Status**: Verified`,
+    `\n## Answer\n${answer.answer}`,
+  ];
+  if (answer.keyPoints && answer.keyPoints.length > 0) {
+    parts.push(`\n## Key Talking Points\n` + answer.keyPoints.map((p) => `- ${p}`).join("\n"));
+  }
+  if (answer.code) {
+    parts.push(`\n## Implementation (${answer.language || "Code"})\n\`\`\`${(answer.language || "").toLowerCase()}\n${answer.code}\n\`\`\``);
+  }
+  if (answer.codeExplanation) {
+    parts.push(`\n## Code Walkthrough\n${answer.codeExplanation}`);
+  }
+  if (answer.timeComplexity || answer.spaceComplexity) {
+    parts.push(`\n## Complexity\n- **Time**: ${answer.timeComplexity || "N/A"}\n- **Space**: ${answer.spaceComplexity || "N/A"}`);
+  }
+  if (answer.edgeCases && answer.edgeCases.length > 0) {
+    parts.push(`\n## Edge Cases\n` + answer.edgeCases.map((e) => `- ${e}`).join("\n"));
+  }
+  if (answer.clarifyingNotes) {
+    parts.push(`\n## Additional Notes\n${answer.clarifyingNotes}`);
+  }
+  return parts.join("\n\n");
+}
+
 const HighlightedCode = lazy(() => import("./HighlightedCode"));
 export const Code = memo(function Code({
   code,
@@ -186,16 +215,10 @@ export function AnswerCard({
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
                 >
-                  {[
-                    "TypeScript",
-                    "JavaScript",
-                    "Python",
-                    "Java",
-                    "C++",
-                    "SQL",
-                    "Go",
-                  ].map((x) => (
-                    <option key={x}>{x}</option>
+                  {supportedCodeLanguages.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -290,6 +313,12 @@ export function AnswerCard({
           }
         >
           <Icon name="copy" size={15} /> Copy answer
+        </button>
+        <button
+          title="Copy formatted markdown to clipboard"
+          onClick={() => onCopy(answerToMarkdown(answer))}
+        >
+          <Icon name="code" size={15} /> Copy Markdown
         </button>
         <button onClick={() => onAction("Regenerate a fresh accurate answer.")}>
           <Icon name="refresh" size={15} /> Regenerate

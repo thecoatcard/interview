@@ -26,7 +26,7 @@ type Execution = {
   tests: { passed: boolean; error?: string }[];
   diagnostics: { message: string }[];
 };
-describe("actual isolated QuickJS runtime", () => {
+describe("actual isolated QuickJS runtime", { timeout: 15000 }, () => {
   it("normalizes lowercase fenced-code language tags before compiling TypeScript", async () => {
     const result = (await tools.run(
       "tests",

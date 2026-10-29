@@ -3,8 +3,21 @@ import {
   chatFormatPolicy,
   codeTestPlanningPolicy,
   optionsEvaluationPolicy,
+  humanSpokenRealismPolicy,
 } from "../services/interview/model-prompts";
-import { requiresCodeOutput } from "../shared/request-intent";
+import {
+  requiresCodeOutput,
+  isCodeDiagnostic,
+  extractLeetCodeId,
+  isCodingRequest,
+} from "../shared/request-intent";
+import {
+  lookupProblem,
+  compilerContract,
+  compilerContractIssue,
+  problemContractIssue,
+  type ProblemReference,
+} from "../services/interview/coding-task";
 import { randomUUID } from "node:crypto";
 import {
   extractResume,
@@ -96,6 +109,33 @@ export class Controller {
   private answerTurnId?: string;
   private chatTurnId?: string;
   private conversationTranscript: Segment[] = [];
+  private codingProblem?: ProblemReference;
+  private async resolveCodingTask(question: string, signal: AbortSignal) {
+    const direct = extractLeetCodeId(question);
+    const earlier = isCodeDiagnostic(question)
+      ? this.state.floatingHistory?.findLast((turn) =>
+          extractLeetCodeId(turn.question),
+        )?.question
+      : undefined;
+    if (direct || (!this.codingProblem && earlier)) {
+      this.codingProblem = await lookupProblem(
+        direct ? question : earlier!,
+        signal,
+      );
+      if (this.codingProblem && !this.codingProblem.verified)
+        throw new GeminiError(
+          "INVALID_RESPONSE",
+          `LeetCode ${this.codingProblem.id} could not be verified from the public problem source. Include its statement or problem link so the correct task can be solved; an unrelated problem will not be substituted.`,
+        );
+    } else if (
+      isCodingRequest(question) &&
+      !isCodeDiagnostic(question) &&
+      !/\b(?:it|this|that|same|previous|above|optimi[sz]e|rewrite)\b/i.test(
+        question,
+      )
+    )
+      this.codingProblem = undefined;
+  }
   readonly live: GeminiLiveService;
   readonly answers: GeminiAnswerService;
   private detector = new QuestionDetector();
@@ -182,14 +222,18 @@ export class Controller {
       error: null,
       diagnostics: [],
     };
-    this.service = new GeminiTextService(key, request);
+    const fallback = (from: string, to: string) => {
+      this.state.modelNotice = `Fallback used: ${from} → ${to}.`;
+      this.emit();
+    };
+    this.service = new GeminiTextService(key, request, fallback);
     this.knowledge = new AgentKnowledge(
       store,
       () => this.state.settings.retainHistory,
       () => this.emit(),
     );
     this.state.agent = this.knowledge.state;
-    this.agentModel = new AgentModel(key);
+    this.agentModel = new AgentModel(key, undefined, fallback);
     this.reviewer = new GroundingReviewer(this.agentModel.json);
     this.codeTools = new CodeTools(codeWorker);
     this.tools = new AgentDispatcher(
@@ -205,10 +249,16 @@ export class Controller {
       },
     );
     this.live = new GeminiLiveService(liveConnector);
-    this.answers = new GeminiAnswerService(key, undefined, (event) => {
-      this.timing(event);
-      this.emit();
-    });
+    this.answers = new GeminiAnswerService(
+      key,
+      undefined,
+      (event) => {
+        this.timing(event);
+        this.emit();
+      },
+      undefined,
+      fallback,
+    );
   }
   emit() {
     this.publish(this.state);
@@ -221,6 +271,7 @@ export class Controller {
     this.state.conversationContext = this.memory.snapshot();
   }
   private clearContext(clearTranscript = true) {
+    this.codingProblem = undefined;
     this.reviewer.clearCache();
     this.knowledge.state.clarification = null;
     this.clarificationTarget = undefined;
@@ -402,6 +453,14 @@ export class Controller {
               this.emit();
             }
           },
+          model: (model) => {
+            if (this.state.sessionId === id) {
+              this.state.activeLiveModel = model;
+              if (model !== this.state.settings.liveModel)
+                this.state.modelNotice = "Live fallback active: " + model;
+              this.emit();
+            }
+          },
           transcript: (segment) => {
             if (
               this.state.sessionId === id &&
@@ -478,6 +537,13 @@ export class Controller {
 
     if (this.record && this.state.settings.retainHistory) {
       this.record.ended = Date.now();
+      if (!this.record.title && this.record.transcripts[0]?.text) {
+        const firstSnippet = this.record.transcripts[0].text.trim();
+        this.record.title =
+          firstSnippet.length > 50
+            ? `${firstSnippet.slice(0, 47)}…`
+            : firstSnippet;
+      }
       this.store.saveSession(this.record);
     }
     this.record = undefined;
@@ -509,7 +575,7 @@ export class Controller {
           (this.memory.snapshot().exchanges.findLast((e) => e.answer)
             ?.question ?? "")
         : question;
-    return this.knowledge.context(
+    const base = this.knowledge.context(
       buildContext(
         {
           ...this.state.profile,
@@ -525,10 +591,38 @@ export class Controller {
       this.state.profile,
       query,
     );
+    const previous = isCodeDiagnostic(question)
+      ? this.state.floatingHistory?.findLast(
+          (turn) => turn.status === "complete" && turn.answer?.code,
+        )
+      : undefined;
+    return JSON.stringify({
+      ...JSON.parse(base),
+      ...(this.codingProblem &&
+      (isCodingRequest(question) ||
+        /\b(?:it|that|this|previous|same|optimi[sz]e|rewrite)\b/i.test(
+          question,
+        ))
+        ? { verifiedCodingProblem: this.codingProblem }
+        : {}),
+      ...(previous
+        ? {
+            codeRepair: {
+              diagnostic: question,
+              contract: compilerContract(question),
+              previousQuestion: previous.question,
+              previousCode: previous.answer?.code?.slice(0, 24000),
+              previousLanguage: previous.answer?.language,
+              rule: "This is an error in the preceding solution. Fix that solution and its actual platform contract; do not switch tasks or return a stub.",
+            },
+          }
+        : {}),
+    });
   }
   private codeLanguage(question: string, instruction = "") {
     const explicit =
       requestedProgrammingLanguage(instruction) ??
+      compilerContract(question)?.language ??
       requestedProgrammingLanguage(question);
     const active = this.knowledge.state.notes
       .filter(
@@ -539,6 +633,7 @@ export class Controller {
       )
       .findLast((note) => requestedProgrammingLanguage(note.text));
     const followsCode =
+      isCodeDiagnostic(question) ||
       /\b(?:it|that|this|same|previous|above)\b|\b(?:optimi[sz]e|rewrite|simplify|extend|debug)\b/i.test(
         question,
       );
@@ -671,8 +766,10 @@ export class Controller {
         };
         signal.addEventListener("abort", cancel, { once: true });
         try {
+          const already = this.isQuestionAlreadyAnswered(args.question);
           const answer =
-            this.state.answer?.question === args.question &&
+            already &&
+            this.state.answer &&
             this.publishedRevision === this.knowledge.state.revision &&
             !args.focus &&
             !this.state.answerBusy
@@ -896,6 +993,46 @@ export class Controller {
       }
     }
   }
+  private isQuestionAlreadyAnswered(question: string): boolean {
+    const norm = normalizeTranscript(question)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "")
+      .trim();
+    if (!norm || norm.length < 5) return false;
+
+    if (this.state.answer?.question) {
+      const currentNorm = normalizeTranscript(this.state.answer.question)
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]/gu, "")
+        .trim();
+      if (currentNorm === norm) return true;
+      if (
+        (norm.length > 20 && currentNorm.includes(norm)) ||
+        (currentNorm.length > 20 && norm.includes(currentNorm))
+      ) {
+        return true;
+      }
+    }
+
+    const exchanges = this.memory.snapshot().exchanges;
+    const recent = exchanges.filter(
+      (e) => e.answer && Date.now() - e.askedAt < 180000,
+    );
+    for (const ex of recent) {
+      const exNorm = normalizeTranscript(ex.question)
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]/gu, "")
+        .trim();
+      if (exNorm === norm) return true;
+      if (
+        (norm.length > 20 && exNorm.includes(norm)) ||
+        (exNorm.length > 20 && norm.includes(exNorm))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
   private beginQuestion(question: string) {
     const normalized = question.toLowerCase().replace(/\s+/g, " ").trim();
     if (this.scopeQuestion !== normalized) {
@@ -914,6 +1051,14 @@ export class Controller {
       this.state.answerBusy
     )
       return this.answerTask.task;
+    if (
+      !value.instruction &&
+      !this.state.answerBusy &&
+      this.isQuestionAlreadyAnswered(value.question) &&
+      this.state.answer
+    ) {
+      return this.state.answer;
+    }
     this.beginQuestion(value.question);
     const task = this.runAnswer(value);
     this.answerTask = { question: value.question, task };
@@ -949,6 +1094,7 @@ export class Controller {
         controller.signal,
         AbortSignal.timeout(115000),
       ]);
+      await this.resolveCodingTask(question, signal);
       if (this.state.settings.agentEnabled) {
         this.knowledge.state.stage = "Retrieving evidence and previous context";
         this.emit();
@@ -1090,6 +1236,16 @@ export class Controller {
         );
         const missingCode =
           requiresCodeOutput(question) && !answer.code?.trim();
+        const contractIssue =
+          compilerContractIssue(question, answer.code) ??
+          problemContractIssue(
+            requiresCodeOutput(question) ? this.codingProblem : undefined,
+            answer.code,
+          );
+        if (contractIssue) {
+          review.safe = false;
+          review.warnings.push(contractIssue);
+        }
         if (missingCode) {
           review.safe = false;
           review.warnings.push(
@@ -1142,6 +1298,26 @@ export class Controller {
           continue;
         }
         answer = this.reviewer.finish(answer, review, this.context(question));
+        if (compilerContractIssue(question, answer.code))
+          throw new GeminiError(
+            "INVALID_RESPONSE",
+            compilerContractIssue(question, answer.code)!,
+          );
+        if (
+          problemContractIssue(
+            requiresCodeOutput(question) ? this.codingProblem : undefined,
+            answer.code,
+          )
+        )
+          throw new GeminiError(
+            "INVALID_RESPONSE",
+            problemContractIssue(this.codingProblem, answer.code)!,
+          );
+        if (wrongLanguage)
+          throw new GeminiError(
+            "INVALID_RESPONSE",
+            `The model could not produce the requested ${requestedLanguage} implementation after revision. Retry with that language explicitly.`,
+          );
         if (requiresCodeOutput(question) && !answer.code?.trim())
           throw new GeminiError(
             "INVALID_RESPONSE",
@@ -1214,6 +1390,13 @@ export class Controller {
       this.syncMemory();
       this.state.questionState = "ANSWER_READY";
       if (this.record && this.state.settings.retainHistory) {
+        if (!this.record.title && answer.question) {
+          const cleanQ = answer.question.trim().replace(/^[\d\s.\-:]+/, "");
+          const cat = answer.category ? `${answer.category}: ` : "";
+          this.record.title = `${cat}${
+            cleanQ.length > 55 ? `${cleanQ.slice(0, 52)}…` : cleanQ
+          }`;
+        }
         this.record.answers.push(answer);
         this.store.saveSession(this.record);
       }
@@ -1237,7 +1420,11 @@ export class Controller {
         this.emit();
         const pending = this.pendingQuestion;
         this.pendingQuestion = null;
-        if (pending && this.state.capture === "CAPTURING")
+        if (
+          pending &&
+          this.state.capture === "CAPTURING" &&
+          !this.isQuestionAlreadyAnswered(pending)
+        )
           void this.answer({ question: pending });
       }
     }
@@ -1432,37 +1619,50 @@ export class Controller {
     this.emit();
     const fast = this.state.settings.responseMode === "fast";
     const casual = conversationalReply(message);
-    const context =
-      useContext && !casual
-        ? fast
-          ? compactAnswerContext(this.context(message))
-          : this.context(message)
-        : "{}";
-    const system =
-      interviewResponsePolicy +
-      "\n" +
-      codingTaskPolicy +
-      "\n" +
-      chatFormatPolicy +
-      (floating
-        ? "\n" +
-          floatingAnswerPolicy +
-          " Use fenced code instead of a separate code field.\n"
-        : "") +
-      "\nUse " +
-      (codeLanguage ?? this.codeLanguage(message)) +
-      " as the default code language only when the current request and applicable conversation constraints do not specify a language.\n" +
-      (useContext && previousFloating?.answer
-        ? "\nLatest floating response (conversation only, never personal evidence):\n" +
-          JSON.stringify(previousFloating)
-        : "") +
-      "\nInterview reference context:\n" +
-      context;
     try {
       const signal = AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(115000),
       ]);
+      if (!casual) await this.resolveCodingTask(message, signal);
+      const context =
+        useContext && !casual
+          ? fast
+            ? compactAnswerContext(this.context(message))
+            : this.context(message)
+          : "{}";
+      const system =
+        interviewResponsePolicy +
+        "\n" +
+        codingTaskPolicy +
+        "\n" +
+        chatFormatPolicy +
+        (this.state.settings.humanizeSpeech !== false
+          ? "\n" + humanSpokenRealismPolicy
+          : "") +
+        (floating
+          ? "\n" +
+            floatingAnswerPolicy +
+            " Use fenced code instead of a separate code field.\n"
+          : "") +
+        "\nUse " +
+        (codeLanguage ?? this.codeLanguage(message)) +
+        " as the default code language only when the current request and applicable conversation constraints do not specify a language.\n" +
+        (useContext && previousFloating?.answer
+          ? "\nLatest floating response (conversation only, never personal evidence):\n" +
+            JSON.stringify(previousFloating)
+          : "") +
+        "\nInterview reference context:\n" +
+        context +
+        (this.codingProblem &&
+        (isCodingRequest(message) || isCodeDiagnostic(message))
+          ? "\nVerified public problem reference:\n" +
+            JSON.stringify(this.codingProblem)
+          : "") +
+        (compilerContract(message)
+          ? "\nRequired compiler/driver contract:\n" +
+            JSON.stringify(compilerContract(message))
+          : "");
       const chatStarted = Date.now();
       let reply =
         casual ??
@@ -1500,7 +1700,9 @@ export class Controller {
             "Gemini did not return the requested code. Retry the coding request.",
           );
       }
-      if (codeLanguage) {
+      const requiredCodeLanguage =
+        codeLanguage ?? compilerContract(message)?.language;
+      if (requiredCodeLanguage) {
         const correctLanguage = (value: string) => {
           const parsed = chatAnswer(message, value);
           return (
@@ -1510,7 +1712,8 @@ export class Controller {
               parsed.language
             )?.toLowerCase() ===
               (
-                requestedProgrammingLanguage(codeLanguage) ?? codeLanguage
+                requestedProgrammingLanguage(requiredCodeLanguage) ??
+                requiredCodeLanguage
               ).toLowerCase()
           );
         };
@@ -1519,7 +1722,7 @@ export class Controller {
             this.state.settings.textModel,
             messages,
             system +
-              `\nYour previous draft did not contain one complete fenced ${codeLanguage} code block. Return the corrected solution with exactly one fenced code block tagged with that language.`,
+              `\nYour previous draft did not contain one complete fenced ${requiredCodeLanguage} code block. Return the corrected solution with exactly one fenced code block tagged with that language.`,
             signal,
             () => {},
             { maxOutputTokens: 8192 },
@@ -1573,20 +1776,32 @@ export class Controller {
             warnings: [],
             clarification: null,
           };
-        return this.reviewer.check(
+        const reviewed: ReviewResult = await this.reviewer.check(
           this.state.settings.textModel,
           wrap(reply),
           reviewedContext,
           signal,
           restJson,
         );
+        const issue =
+          compilerContractIssue(message, wrap(reply).code) ??
+          problemContractIssue(
+            requiresCodeOutput(message) ? this.codingProblem : undefined,
+            wrap(reply).code,
+          );
+        if (issue) {
+          reviewed.safe = false;
+          reviewed.warnings.push(issue);
+        }
+        return reviewed;
       };
       let review = await checkCurrent();
       if (useContext && reviewedRevision !== this.knowledge.state.revision)
         review = await checkCurrent();
       if (
         !review.safe &&
-        !review.warnings.some((w) => w.includes("unavailable"))
+        (!review.warnings.some((w) => w.includes("unavailable")) ||
+          !!compilerContractIssue(message, wrap(reply).code))
       ) {
         reply = await this.service.chat(
           this.state.settings.textModel,
@@ -1613,6 +1828,21 @@ export class Controller {
         review,
         reviewedContext,
       );
+      if (compilerContractIssue(message, finished.code))
+        throw new GeminiError(
+          "INVALID_RESPONSE",
+          compilerContractIssue(message, finished.code)!,
+        );
+      if (
+        problemContractIssue(
+          requiresCodeOutput(message) ? this.codingProblem : undefined,
+          finished.code,
+        )
+      )
+        throw new GeminiError(
+          "INVALID_RESPONSE",
+          problemContractIssue(this.codingProblem, finished.code)!,
+        );
       if (
         requiresCodeOutput(message) &&
         !finished.code?.trim() &&
@@ -1712,7 +1942,7 @@ export class Controller {
       true,
       semantic,
     );
-    if (!question) return;
+    if (!question || this.isQuestionAlreadyAnswered(question)) return;
     this.timing("question-confirmed");
     if (this.state.answerBusy) this.pendingQuestion = question;
     else void this.answer({ question });
@@ -1948,6 +2178,23 @@ export class Controller {
         return this.audio(command.value);
       case "history":
         return this.store.history();
+      case "updateSession": {
+        const payload = z
+          .object({
+            id: z.string().uuid(),
+            title: z.string().max(200).optional(),
+            notes: z.string().max(10000).optional(),
+            tags: z.array(z.string().max(50)).max(20).optional(),
+          })
+          .parse(command.value);
+        this.store.updateSession?.(payload);
+        if (this.record?.id === payload.id) {
+          if (payload.title !== undefined) this.record.title = payload.title;
+          if (payload.notes !== undefined) this.record.notes = payload.notes;
+          if (payload.tags !== undefined) this.record.tags = payload.tags;
+        }
+        break;
+      }
       case "deleteSession":
         {
           const id = z.string().uuid().parse(command.value);

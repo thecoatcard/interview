@@ -186,6 +186,15 @@ export class GroundingReviewer {
         ),
       );
       const invalid = valid.length !== review.evidence.length;
+      const introName = isIntroductionQuestion(answer.question)
+        ? evidence.find((e) => e.source === "user:name" && e.text.length < 100)
+            ?.text
+        : undefined;
+      const missingIntroName =
+        !!introName &&
+        !canonical(answer.answer)
+          .toLowerCase()
+          .includes(canonical(introName).toLowerCase());
       const unspoken =
         isIntroductionQuestion(answer.question) &&
         /\[contact omitted\]|https?:\/\/|\b(?:PROFESSIONAL SUMMARY|My documented experience includes|my resume states|according to (?:my|the) resume)\b|\|.*\|/i.test(
@@ -210,9 +219,15 @@ export class GroundingReviewer {
           review.issues.length === 0 &&
           !invalid &&
           !unspoken &&
+          !missingIntroName &&
           !missing &&
           !unsupportedTechniques.length,
         warnings: [
+          ...(missingIntroName
+            ? [
+                "Include the supplied candidate name naturally in the introduction.",
+              ]
+            : []),
           ...(unspoken
             ? [
                 "Rewrite the introduction as natural first-person speech; omit resume headers, contact details, links and evidence commentary.",
@@ -467,10 +482,14 @@ export class GroundingReviewer {
       }
     }
     if (!review.personal)
-      throw new GeminiError(
-        "INVALID_RESPONSE",
-        "The generated response did not satisfy the current requirements. Retry the question; no verified solution was published.",
-      );
+      return {
+        ...answer,
+        grounding: {
+          status: "unchecked",
+          warnings: review.warnings,
+          evidenceIds: [],
+        },
+      };
     throw new GeminiError(
       "INVALID_RESPONSE",
       "The response could not be grounded in the available context after revision. Regenerate the answer; no unsupported personal response was published.",

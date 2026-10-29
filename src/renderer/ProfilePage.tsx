@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSavedDraft } from "./hooks";
+import { ConfirmButton } from "./ui";
 import type { Profile } from "../shared/contracts";
 export function ProfileForm({
   profile,
@@ -248,9 +249,12 @@ export function ProfileForm({
           Use accurate experience. The assistant is instructed to flag missing
           personal details.
         </p>
-        <button className="danger" type="button" onClick={onDelete}>
-          Delete saved profile
-        </button>
+        <ConfirmButton
+          className="danger"
+          label="Delete saved profile"
+          confirmLabel="Confirm profile deletion?"
+          onConfirm={onDelete}
+        />
       </div>
       <footer className="save-bar">
         <span role="status">

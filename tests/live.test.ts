@@ -207,7 +207,7 @@ describe("persistent Live service (mocked SDK transport)", () => {
       vi.useRealTimers();
     }
   });
-  it("resumes a safe handle after disconnect and never replays audio", async () => {
+  it("switches to the fallback after disconnect without transferring a model-specific handle or replaying audio", async () => {
     vi.useFakeTimers();
     try {
       const f = fixture();
@@ -223,16 +223,17 @@ describe("persistent Live service (mocked SDK transport)", () => {
       expect(await f.live.sendAudio("AAAA")).toBe(false);
       await vi.advanceTimersByTimeAsync(500);
       expect(f.connector).toHaveBeenCalledTimes(2);
-      expect(f.connector.mock.calls[1][2].sessionResumption).toEqual({
-        handle: "resume-handle",
-      });
+      expect(f.connector.mock.calls[1][0]).toBe(
+        "gemini-3.8-live-extended-thinking",
+      );
+      expect(f.connector.mock.calls[1][2].sessionResumption).toEqual({});
       expect(f.connection.sendAudio).not.toHaveBeenCalled();
       f.live.stop();
     } finally {
       vi.useRealTimers();
     }
   });
-  it("caps reconnect attempts and does not retry permission errors", async () => {
+  it("caps reconnect attempts and tries the fallback once on primary permission failure", async () => {
     vi.useFakeTimers();
     try {
       const f = fixture();
@@ -248,7 +249,7 @@ describe("persistent Live service (mocked SDK transport)", () => {
       await g.live.start("gemini-3.8-live", "key", "session", g.received);
       g.callbacks().closed(new GeminiError("PERMISSION", "denied"));
       await vi.advanceTimersByTimeAsync(10000);
-      expect(g.connector).toHaveBeenCalledTimes(1);
+      expect(g.connector).toHaveBeenCalledTimes(2);
       g.live.stop();
     } finally {
       vi.useRealTimers();

@@ -72,28 +72,89 @@ export const OverviewPage = memo(function OverviewPage({
       <section className="card getting-started">
         <h2>Make your next practice count</h2>
         <div className="steps">
-          <div>
+          <div
+            className="step-card"
+            style={{ cursor: "pointer" }}
+            onClick={() => onNavigate("Profile")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === "Enter" && onNavigate("Profile")}
+          >
             <span>01</span>
             <h3>Add your context</h3>
             <p>
-              Bring your experience, skills, and the role into every relevant
+              Bring your experience, skills, and target role into every relevant
               answer.
             </p>
+            <span className="accent-link" style={{ fontSize: 12, color: "#bfef8a", fontWeight: 600 }}>
+              Open Profile →
+            </span>
           </div>
-          <div>
+          <div
+            className="step-card"
+            style={{ cursor: "pointer" }}
+            onClick={() => onNavigate("Settings")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === "Enter" && onNavigate("Settings")}
+          >
             <span>02</span>
             <h3>Connect Gemini</h3>
             <p>
               Import a key securely. Test Live and chat connectivity in
               Settings.
             </p>
+            <span className="accent-link" style={{ fontSize: 12, color: "#818cf8", fontWeight: 600 }}>
+              Open Settings →
+            </span>
           </div>
-          <div>
+          <div
+            className="step-card"
+            style={{ cursor: "pointer" }}
+            onClick={() => onNavigate("Interview")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === "Enter" && onNavigate("Interview")}
+          >
             <span>03</span>
             <h3>Start a conversation</h3>
             <p>
               Capture permitted audio or type a question. Keep the floating
               panel nearby.
+            </p>
+            <span className="accent-link" style={{ fontSize: 12, color: "#818cf8", fontWeight: 600 }}>
+              Open Interview →
+            </span>
+          </div>
+        </div>
+      </section>
+      <section className="card feature-guide" style={{ marginTop: 16 }}>
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">ESSENTIAL WORKFLOWS</span>
+            <h2>Core Features at a Glance</h2>
+          </div>
+        </div>
+        <div className="stats-grid">
+          <div className="card stat" style={{ textAlign: "left" }}>
+            <span className="muted">🗂️ Floating Panel</span>
+            <strong>Live Overlay</strong>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              A compact, frameless window to keep answers in view alongside interview calls.
+            </p>
+          </div>
+          <div className="card stat" style={{ textAlign: "left" }}>
+            <span className="muted">💬 Live Copilot & Chat</span>
+            <strong>Real-time Assistance</strong>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Live audio transcription, instant answer formulation, and interactive follow-up chat.
+            </p>
+          </div>
+          <div className="card stat" style={{ textAlign: "left" }}>
+            <span className="muted">⚡ QuickJS Sandbox</span>
+            <strong>Code Verification</strong>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Validates TypeScript/JavaScript solutions in an isolated runtime with auto-generated test cases.
             </p>
           </div>
         </div>

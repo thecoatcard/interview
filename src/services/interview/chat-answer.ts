@@ -1,4 +1,5 @@
 import type { Answer } from "../../shared/contracts";
+import { detectedCodeLanguage } from "../../shared/code-language";
 
 export function chatAnswer(
   question: string,
@@ -17,7 +18,8 @@ export function chatAnswer(
     codeExplanation: block
       ? text.slice(block.index! + block[0].length).trim()
       : undefined,
-    language: block?.[1].trim() || null,
+    language:
+      (block && detectedCodeLanguage(block[2])) || block?.[1].trim() || null,
     status: "success",
     keyPoints: [],
     edgeCases: [],

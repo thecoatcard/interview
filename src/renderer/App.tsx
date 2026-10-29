@@ -1,7 +1,12 @@
 import { OverviewPage } from "./OverviewPage";
 import { ProfileForm } from "./ProfilePage";
 import { SettingsForm } from "./SettingsPage";
-import { Icon } from "./ui";
+import { HistoryPage } from "./HistoryPage";
+import { Icon, ConfirmButton } from "./ui";
+import {
+  responseModeInstruction,
+  type ResponseDepth,
+} from "../services/interview/model-prompts";
 import { useAppearance, useReducedMotion } from "./hooks";
 import {
   useCallback,
@@ -52,10 +57,10 @@ export function App() {
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [micId, setMicId] = useState("");
   const [question, setQuestion] = useState("");
+  const [responseDepth, setResponseDepth] = useState<ResponseDepth>("balanced");
   const [message, setMessage] = useState("");
   const [useContext, setUseContext] = useState(true);
   const [history, setHistory] = useState<SessionRecord[]>([]);
-  const [search, setSearch] = useState("");
   const [chosenHistory, setChosenHistory] = useState<string>();
   const audio = useRef<AudioCapture | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
@@ -64,8 +69,12 @@ export function App() {
   const pageScroll = useRef<Partial<Record<Page, number>>>({});
   const followChat = useRef(true);
   const [unreadChat, setUnreadChat] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [interviewView, setInterviewView] = useState<"split" | "interview" | "chat">("split");
+  const [floatingClosing, setFloatingClosing] = useState(false);
   const reducedMotion = useReducedMotion();
   useAppearance(state?.settings.appearance);
+
   useLayoutEffect(() => {
     mainViewport.current?.scrollTo({
       top: pageScroll.current[page] ?? 0,
@@ -83,9 +92,25 @@ export function App() {
     },
     [],
   );
+
+  const handleClose = useCallback(() => {
+    if (isFloating) {
+      setFloatingClosing(true);
+      setTimeout(() => void send({ type: "window", value: "close" }), 220);
+    } else {
+      void send({ type: "window", value: "close" });
+    }
+  }, [isFloating, send]);
+
+  const handleExpand = useCallback(() => {
+    if (isFloating) {
+      setFloatingClosing(true);
+      setTimeout(() => void send({ type: "workspace" }), 220);
+    }
+  }, [isFloating, send]);
   const flash = useCallback((text: string) => {
     setNotice(text);
-    setTimeout(() => setNotice(""), 4500);
+    setTimeout(() => setNotice(""), 8000);
   }, []);
   useEffect(() => {
     if (!window.copilot) return;
@@ -131,7 +156,7 @@ export function App() {
     };
   }, [isFloating]);
   useEffect(() => {
-    if (isFloating || !state) return;
+    if (!state) return;
     void send<{ id: string; name: string }[]>({ type: "sources" }).then(
       (list) => {
         setSources(list ?? []);
@@ -149,7 +174,7 @@ export function App() {
     return () =>
       navigator.mediaDevices.removeEventListener("devicechange", devices);
     // Source/device inventory is initialized once, after the bridge state is available.
-  }, [!!state, isFloating, send]);
+  }, [!!state, send]);
   useEffect(() => {
     if (page !== "Manual chat") return;
     if (followChat.current)
@@ -207,12 +232,23 @@ export function App() {
   };
   const start = async () => {
     setLocalError("");
-    if (source !== "microphone") {
-      if (!selected) {
-        setLocalError("Choose an available Windows loopback source.");
-        return;
+    let effectiveSource = source;
+    if (effectiveSource !== "microphone") {
+      let targetSource = selected;
+      if (!targetSource) {
+        const list = await send<{ id: string; name: string }[]>({ type: "sources" });
+        if (list && list.length > 0) {
+          targetSource = list[0].id;
+          setSelected(targetSource);
+          setSources(list);
+        }
       }
-      await send({ type: "selectSource", value: selected });
+      if (targetSource) {
+        await send({ type: "selectSource", value: targetSource });
+      } else if (state.platform !== "win32") {
+        effectiveSource = "microphone";
+        setSource("microphone");
+      }
     }
     const id = await send<string>({ type: "start" });
     if (!id) return;
@@ -244,7 +280,7 @@ export function App() {
     );
     audio.current = capture;
     try {
-      await capture.start(source, micId);
+      await capture.start(effectiveSource, micId);
       if (stateRef.current?.sessionId === id)
         await send({ type: "captureStatus", value: "CAPTURING" });
       else capture.stop();
@@ -262,7 +298,13 @@ export function App() {
   const submitQuestion = (event: FormEvent) => {
     event.preventDefault();
     setLocalError("");
-    if (question.trim()) void send({ type: "answer", value: { question } });
+    if (question.trim()) {
+      const instruction = responseModeInstruction(responseDepth);
+      void send({
+        type: "answer",
+        value: { question, instruction: instruction || undefined },
+      });
+    }
   };
   const submitChat = (event?: FormEvent, retry?: string) => {
     event?.preventDefault();
@@ -290,33 +332,64 @@ export function App() {
   const error = localError || state.error;
   const titlebar = (
     <header className="titlebar">
+      {!isFloating && (
+        <button
+          type="button"
+          className={`hamburger-btn ${sidebarOpen ? "is-open" : "is-collapsed"}`}
+          aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          aria-expanded={sidebarOpen}
+          title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          onClick={() => setSidebarOpen((prev) => !prev)}
+        >
+          <span className="hamburger-box">
+            <span className="hamburger-line line-1" />
+            <span className="hamburger-line line-2" />
+            <span className="hamburger-line line-3" />
+          </span>
+        </button>
+      )}
       <span className="title-drag">
         {isFloating ? (
-          <>
+          <span className={`float-status-pill ${active ? "recording" : ""}`}>
             <span
               className={`status-dot ${active ? "recording" : ""}`}
               aria-label={`Capture ${state.capture.toLowerCase()}`}
               title={`Capture ${state.capture.toLowerCase()}`}
             />{" "}
-            {state.capture === "CAPTURING"
-              ? "Listening"
-              : state.capture === "PAUSED"
-                ? "Paused"
-                : state.liveStatus === "RECONNECTING"
-                  ? "Reconnecting"
-                  : "Copilot"}
-          </>
+            <span>
+              {state.capture === "CAPTURING"
+                ? "Listening"
+                : state.capture === "PAUSED"
+                  ? "Paused"
+                  : state.liveStatus === "RECONNECTING"
+                    ? "Reconnecting"
+                    : "Copilot"}
+            </span>
+          </span>
         ) : (
           "INTERVIEW COPILOT"
         )}
       </span>
       <div className="window-actions">
+        {isFloating && !active && (
+          <button
+            className="primary float-start-btn"
+            aria-label="Start live interview session"
+            title="Start live session"
+            disabled={!state.hasKey}
+            onClick={() => void start()}
+          >
+            <Icon name="play" size={13} />
+            <span>Start live</span>
+          </button>
+        )}
         {isFloating && active && (
           <>
             <button
               aria-label={
                 state.capture === "PAUSED" ? "Resume capture" : "Pause capture"
               }
+              title={state.capture === "PAUSED" ? "Resume capture" : "Pause capture"}
               onClick={() => void send({ type: "pause" })}
             >
               <Icon
@@ -326,7 +399,12 @@ export function App() {
             </button>
             <button
               aria-label="Stop capture"
-              onClick={() => void send({ type: "stop" })}
+              title="Stop capture"
+              className="danger"
+              onClick={() => {
+                audio.current?.stop();
+                void send({ type: "stop" });
+              }}
             >
               <Icon name="stop" size={15} />
             </button>
@@ -343,7 +421,7 @@ export function App() {
         {isFloating && (
           <button
             aria-label="Open workspace"
-            onClick={() => void send({ type: "workspace" })}
+            onClick={handleExpand}
           >
             <Icon name="expand" size={16} />
           </button>
@@ -358,7 +436,7 @@ export function App() {
         )}
         <button
           aria-label="Close window"
-          onClick={() => void send({ type: "window", value: "close" })}
+          onClick={handleClose}
         >
           <Icon name="close" size={17} />
         </button>
@@ -385,7 +463,13 @@ export function App() {
       )}
       {notice && (
         <div role="status" className="toast">
-          {notice}
+          <span>{notice}</span>
+          <button
+            aria-label="Dismiss notification"
+            onClick={() => setNotice("")}
+          >
+            <Icon name="close" size={13} />
+          </button>
         </div>
       )}
     </>
@@ -401,8 +485,17 @@ export function App() {
   );
   if (isFloating)
     return (
-      <div className="floating" data-page="floating">
+      <div className={`floating ${floatingClosing ? "closing" : ""}`} data-page="floating">
         {titlebar}
+        {state.modelNotice && (
+          <p
+            className="muted"
+            role="status"
+            style={{ margin: "6px 14px", fontSize: 11 }}
+          >
+            {state.modelNotice}
+          </p>
+        )}
         {error && (
           <div role="alert" className="error-banner">
             {error}
@@ -449,6 +542,8 @@ export function App() {
             void send({ type: "cancelChat" });
           }}
           preview={state.answerPreview}
+          active={active}
+          onStartLive={state.hasKey ? () => void start() : undefined}
           onCopy={async (value) => {
             const result = await window.copilot.command({
               type: "copy",
@@ -460,7 +555,7 @@ export function App() {
       </div>
     );
   return (
-    <div className="shell" data-page={page}>
+    <div className={`shell ${sidebarOpen ? "sidebar-open" : "sidebar-collapsed"}`} data-page={page}>
       {titlebar}
       <aside className="sidebar">
         <div className="brand">
@@ -470,7 +565,7 @@ export function App() {
           </div>
         </div>
         <div className="nav-label">WORKSPACE</div>
-        <nav>
+        <nav aria-label="Main navigation">
           {pages.map(([p]) => (
             <button
               key={p}
@@ -490,7 +585,7 @@ export function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="provider-mark">✦</div>
-          <strong>Gemini · Live + REST chat</strong>
+          <strong>Gemini · Live + SDK Chat</strong>
           <span>
             {state.hasKey ? "Credentials configured" : "API key required"}
           </span>
@@ -500,6 +595,7 @@ export function App() {
         </div>
       </aside>
       <main
+        id="main-content"
         className="main-content"
         ref={mainViewport}
         onScroll={(e) => {
@@ -507,6 +603,11 @@ export function App() {
         }}
       >
         {errors}
+        {state.modelNotice && (
+          <p className="notice" role="status">
+            {state.modelNotice}
+          </p>
+        )}
         <div className="page-heading">
           <div>
             <div className="eyebrow">YOUR INTERVIEW COMPANION</div>
@@ -533,40 +634,77 @@ export function App() {
           <>
             <section className="card session-toolbar">
               <div className="section-heading">
-                <div className="row">
+                <div className="row" style={{ alignItems: "center" }}>
                   <span className={`status-dot ${active ? "recording" : ""}`} />
                   <strong>{state.capture.toLowerCase()}</strong>
                   <span className="pill">
                     Live · {state.liveStatus.toLowerCase()}
                   </span>
                 </div>
-                {active ? (
-                  <div className="row">
-                    <button
-                      disabled={state.capture === "STARTING"}
-                      onClick={() => void send({ type: "pause" })}
-                    >
-                      {state.capture === "PAUSED" ? "Resume" : "Pause"}
-                    </button>
-                    <button
-                      className="danger"
-                      onClick={() => {
-                        audio.current?.stop();
-                        void send({ type: "stop" });
-                      }}
-                    >
-                      ■ Stop capture
-                    </button>
-                  </div>
-                ) : (
+                <div className="interview-view-selector" role="tablist" aria-label="Layout view">
                   <button
-                    className="primary"
-                    disabled={!state.hasKey}
-                    onClick={() => void start()}
+                    type="button"
+                    role="tab"
+                    aria-selected={interviewView === "split"}
+                    className={`view-mode-pill ${interviewView === "split" ? "active" : ""}`}
+                    onClick={() => setInterviewView("split")}
+                    title="Split view: Transcripts on left, Answer & Chat on right"
                   >
-                    ● Start capture
+                    <Icon name="split" size={13} />
+                    <span>Split view</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={interviewView === "interview"}
+                    className={`view-mode-pill ${interviewView === "interview" ? "active" : ""}`}
+                    onClick={() => setInterviewView("interview")}
+                    title="Interview only: Focus on speech and transcripts"
+                  >
+                    <Icon name="Interview" size={13} />
+                    <span>Interview</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={interviewView === "chat"}
+                    className={`view-mode-pill ${interviewView === "chat" ? "active" : ""}`}
+                    onClick={() => setInterviewView("chat")}
+                    title="Chat only: Focus on AI answer and follow-ups"
+                  >
+                    <Icon name="Manual chat" size={13} />
+                    <span>Chat & Answer</span>
+                  </button>
+                </div>
+                <div className="row">
+                  {active ? (
+                    <>
+                      <button
+                        disabled={state.capture === "STARTING"}
+                        onClick={() => void send({ type: "pause" })}
+                      >
+                        {state.capture === "PAUSED" ? "Resume" : "Pause"}
+                      </button>
+                      <button
+                        className="danger"
+                        onClick={() => {
+                          audio.current?.stop();
+                          void send({ type: "stop" });
+                        }}
+                      >
+                        ■ Stop capture
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="primary"
+                      disabled={!state.hasKey}
+                      onClick={() => void start()}
+                    >
+                      ● Start capture
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="form-row">
                 <label>
@@ -626,90 +764,184 @@ export function App() {
                   </label>
                 )}
               </div>
-              <p className="muted small">
-                Clicking Start capture sends the selected audio and relevant
-                interview context to Google Gemini. Capture stays off until you
-                start it.
-              </p>
-              <p className="muted small">
-                Audio streams continuously to {state.settings.liveModel} over a
-                persistent WebSocket in 100 ms PCM chunks. Windows loopback
-                includes all audible apps; per-app isolation is unavailable.
-              </p>
+              <details className="audio-details-toggle">
+                <summary className="muted small">Capture & audio stream info</summary>
+                <p className="muted small" style={{ marginTop: 6 }}>
+                  Clicking Start capture sends the selected audio and relevant
+                  interview context to Google Gemini. Capture stays off until you
+                  start it. Audio streams continuously to {state.settings.liveModel} over a
+                  persistent WebSocket in 100 ms PCM chunks. Windows loopback
+                  includes all audible apps; per-app isolation is unavailable.
+                </p>
+              </details>
             </section>
-            <div className="interview-grid">
-              <section className="card transcript-panel">
-                <div className="section-heading">
-                  <h2>Conversation</h2>
-                  <span className="pill">
-                    {state.questionState.replaceAll("_", " ").toLowerCase()}
-                  </span>
-                </div>
-                {state.liveOutputText && (
-                  <details className="muted small">
-                    <summary>Live output transcription (audio muted)</summary>
-                    <p>{state.liveOutputText}</p>
-                  </details>
-                )}
-                <div className="transcripts" aria-live="polite">
-                  {state.transcripts.length ? (
-                    state.transcripts.map((s) => (
-                      <div className="segment" key={s.id}>
-                        <time>
-                          {new Date(s.timestamp).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            second: "2-digit",
-                          })}
-                        </time>
-                        <p>{s.text}</p>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="empty">
-                      <span className="empty-icon">◉</span>
-                      <h3>Listening starts with you</h3>
-                      <p>
-                        Start capture to transcribe permitted audio. You can
-                        also type a question below.
-                      </p>
-                    </div>
+            <div className={`interview-grid view-${interviewView}`}>
+              {(interviewView === "split" || interviewView === "interview") && (
+                <section className="card transcript-panel">
+                  <div className="section-heading">
+                    <h2>Conversation</h2>
+                    <span className="pill">
+                      {state.questionState.replaceAll("_", " ").toLowerCase()}
+                    </span>
+                  </div>
+                  {state.liveOutputText && (
+                    <details className="muted small">
+                      <summary>Live output transcription (audio muted)</summary>
+                      <p>{state.liveOutputText}</p>
+                    </details>
                   )}
-                </div>
-                <form className="question-form" onSubmit={submitQuestion}>
-                  <label>
-                    Manual question
+                  <div className="transcripts" aria-live="polite">
+                    {state.transcripts.length ? (
+                      state.transcripts.map((s) => (
+                        <div className="segment" key={s.id}>
+                          <time>
+                            {new Date(s.timestamp).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                            })}
+                          </time>
+                          <p>{s.text}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="empty">
+                        <span className="empty-icon">◉</span>
+                        <h3>Listening starts with you</h3>
+                        <p>
+                          Start capture to transcribe permitted audio. You can
+                          also type a question below.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <form className="question-form" onSubmit={submitQuestion}>
+                    <div className="section-heading" style={{ marginBottom: 6 }}>
+                      <label htmlFor="manual-question-input">Manual question</label>
+                      <span className="muted small">{question.length} / 6000</span>
+                    </div>
                     <textarea
+                      id="manual-question-input"
                       placeholder="Explain how a hash map handles collisions…"
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
                       maxLength={6000}
                     />
-                  </label>
-                  <button className="primary" disabled={!question.trim()}>
-                    Generate answer →
-                  </button>
-                </form>
-              </section>
-              <div>
-                {answerCard}
-                {state.answerBusy && (
-                  <button onClick={() => void send({ type: "cancelAnswer" })}>
-                    Cancel generation
-                  </button>
-                )}
-                {state.answer && (
-                  <button
-                    className="followup"
-                    onClick={() => {
-                      setUseContext(true);
-                      setPage("Manual chat");
-                    }}
-                  >
-                    Explore this answer in chat →
-                  </button>
-                )}
-              </div>
+                    <div
+                      className="form-row"
+                      style={{
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginTop: 8,
+                      }}
+                    >
+                      <div className="row" style={{ gap: 6, alignItems: "center" }}>
+                        <span className="muted small">Mode:</span>
+                        {(
+                          [
+                            "balanced",
+                            "quick",
+                            "detailed",
+                            "code-focus",
+                            "mock",
+                          ] as const
+                        ).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            className={`pill-btn ${responseDepth === mode ? "active accent" : ""}`}
+                            onClick={() => setResponseDepth(mode)}
+                            style={{
+                              fontSize: 11,
+                              padding: "3px 8px",
+                              borderRadius: 6,
+                              background:
+                                responseDepth === mode ? "#6366f1" : "#1a1f29",
+                              color:
+                                responseDepth === mode ? "#ffffff" : "#b5c0cf",
+                              border: "1px solid",
+                              borderColor:
+                                responseDepth === mode ? "#818cf8" : "#363b46",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {mode === "code-focus"
+                              ? "Code"
+                              : mode.charAt(0).toUpperCase() + mode.slice(1)}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        className="primary"
+                        disabled={!question.trim() || state.answerBusy}
+                      >
+                        {state.answerBusy ? "Generating…" : "Generate answer →"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
+              {(interviewView === "split" || interviewView === "chat") && (
+                <div className="interview-response-column">
+                  {answerCard}
+                  {state.answerBusy && (
+                    <button onClick={() => void send({ type: "cancelAnswer" })}>
+                      Cancel generation
+                    </button>
+                  )}
+                  {state.answer && (
+                    <div className="interview-followup-container">
+                      <div className="section-heading" style={{ margin: "14px 0 8px" }}>
+                        <h3>Quick Follow-up</h3>
+                        <button
+                          className="followup"
+                          onClick={() => {
+                            setUseContext(true);
+                            setPage("Manual chat");
+                          }}
+                        >
+                          Explore this answer in chat →
+                        </button>
+                      </div>
+                      <form
+                        className="interview-quick-chat"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!message.trim() || state.chatBusy) return;
+                          submitChat();
+                        }}
+                      >
+                        <div className="quick-chat-row">
+                          <input
+                            type="text"
+                            placeholder="Ask a quick follow-up about this solution…"
+                            value={message}
+                            onChange={(e) => setMessage(e.target.value)}
+                            disabled={state.chatBusy}
+                          />
+                          <button
+                            type="submit"
+                            className="primary"
+                            disabled={!message.trim() || state.chatBusy}
+                          >
+                            {state.chatBusy ? "…" : "Ask →"}
+                          </button>
+                        </div>
+                      </form>
+                      {state.chat.length > 0 && (
+                        <div className="interview-recent-chat">
+                          {state.chat.slice(-2).map((m, i) => (
+                            <div key={i} className={`mini-message ${m.role}`}>
+                              <span className="mini-role">{m.role === "user" ? "You" : "✦ Gemini"}</span>
+                              <RichText text={m.text || "Thinking…"} />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </>
         )}
@@ -782,12 +1014,31 @@ export function App() {
                       }
                     />
                     {m.role === "model" && m.text && (
-                      <button
-                        className="text-button"
-                        onClick={() => copy(m.text)}
-                      >
-                        <Icon name="copy" size={14} /> Copy response
-                      </button>
+                      <div className="row" style={{ gap: 12, marginTop: 6 }}>
+                        <button
+                          className="text-button"
+                          onClick={() => copy(m.text)}
+                        >
+                          <Icon name="copy" size={14} /> Copy response
+                        </button>
+                        {state.chat[i - 1]?.role === "user" && (
+                          <button
+                            className="text-button"
+                            onClick={() => {
+                              const q = state.chat[i - 1]?.text;
+                              if (q) {
+                                setPage("Interview");
+                                void send({
+                                  type: "answer",
+                                  value: { question: q },
+                                });
+                              }
+                            }}
+                          >
+                            Convert to structured answer →
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))
@@ -919,10 +1170,9 @@ export function App() {
             resumeBusy={state.resumeBusy}
             resumeError={state.resumeError}
             onDelete={() => {
-              if (confirm("Delete your saved profile and resume text?"))
-                void send({ type: "resetProfile" }).then(() =>
-                  flash("Profile deleted"),
-                );
+              void send({ type: "resetProfile" }).then(() =>
+                flash("Profile deleted"),
+              );
             }}
           />
         </div>
@@ -954,100 +1204,32 @@ export function App() {
           />
         </div>
         {page === "History" && (
-          <>
-            <div className="section-heading">
-              <input
-                className="search"
-                aria-label="Search history"
-                placeholder="Search questions and answers…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <button
-                className="danger"
-                onClick={() => {
-                  if (confirm("Permanently delete all local session history?"))
-                    void send({ type: "clearHistory" }).then(refreshHistory);
-                }}
-              >
-                Clear all history
-              </button>
-            </div>
-            {!state.settings.retainHistory && (
-              <p className="notice">
-                History retention is off. Existing sessions remain until you
-                delete them. Enable retention in Settings to save future
-                sessions.
-              </p>
-            )}
-            <div className="history-grid">
-              <div>
-                {history
-                  .filter((s) =>
-                    JSON.stringify(s.answers)
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((s) => (
-                    <div
-                      key={s.id}
-                      className={`card history-entry ${chosenHistory === s.id ? "chosen" : ""}`}
-                    >
-                      <button
-                        className="history-open"
-                        onClick={() => setChosenHistory(s.id)}
-                      >
-                        <strong>{new Date(s.started).toLocaleString()}</strong>
-                        <span>
-                          {s.answers.length} answers ·{" "}
-                          {s.ended ? "Ended" : "Interrupted"} session
-                        </span>
-                      </button>
-                      <button
-                        aria-label="Delete session"
-                        onClick={() => {
-                          if (confirm("Delete this session?"))
-                            void send({
-                              type: "deleteSession",
-                              value: s.id,
-                            }).then(refreshHistory);
-                        }}
-                      >
-                        <Icon name="close" size={15} />
-                      </button>
-                    </div>
-                  ))}
-                {!history.length && (
-                  <div className="card empty">
-                    <h2>A fresh start</h2>
-                    <p>
-                      No sessions saved. Retention is optional and off by
-                      default.
-                    </p>
-                  </div>
-                )}
-              </div>
-              <div>
-                {history
-                  .find((s) => s.id === chosenHistory)
-                  ?.answers.map((a, i) => (
-                    <AnswerCard
-                      key={i}
-                      answer={a}
-                      busy={false}
-                      onCopy={copy}
-                      onAction={(instruction) => {
-                        setPage("Interview");
-                        void send({
-                          type: "answer",
-                          value: { question: a.question, instruction },
-                        });
-                      }}
-                    />
-                  ))}
-              </div>
-            </div>
-          </>
+          <HistoryPage
+            history={history}
+            chosenHistory={chosenHistory}
+            onSelectSession={setChosenHistory}
+            onRefreshHistory={refreshHistory}
+            retainHistory={state.settings.retainHistory}
+            send={send}
+            onCopy={copy}
+            onPracticeAgain={(question, instruction) => {
+              setPage("Interview");
+              void send({
+                type: "answer",
+                value: { question, instruction },
+              });
+            }}
+            onAskGemini={(question) => {
+              setPage("Manual chat");
+              void send({
+                type: "chat",
+                value: {
+                  message: `Let's discuss this interview question:\n${question}`,
+                },
+              });
+            }}
+            onNavigateSettings={() => setPage("Settings")}
+          />
         )}
         <footer className="footer">
           <span>Built for practice and permitted assistance.</span>

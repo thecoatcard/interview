@@ -8,8 +8,19 @@ import { contextForPrompt } from "./conversation-context";
 import { isPersonalExperienceQuestion } from "./response-policy";
 import { score } from "../agent/knowledge";
 import { isCodingRequest } from "../../shared/request-intent";
+import {
+  cleanTranscriptText,
+  deduplicateAndMergeSegments,
+  distillConversationTranscript,
+} from "./transcript-cleaner";
+export {
+  cleanTranscriptText,
+  deduplicateAndMergeSegments,
+  distillConversationTranscript,
+} from "./transcript-cleaner";
+
 export function normalizeTranscript(text: string): string {
-  return text.replace(/\s+/g, " ").trim().slice(0, 6000);
+  return cleanTranscriptText(text);
 }
 import { requestedProgrammingLanguage } from "../../shared/code-language";
 export { requestedProgrammingLanguage } from "../../shared/code-language";
@@ -100,9 +111,9 @@ export function buildContext(
     answerLength: profile.length,
     customInstructions: profile.instructions.slice(0, 4000),
     notes: profile.notes.slice(0, 2000),
-    conversation: segments
+    conversation: deduplicateAndMergeSegments(segments)
       .slice(-12)
-      .map((s) => s.text)
+      .map((s) => (s.speaker ? `[${s.speaker}] ${s.text}` : s.text))
       .join("\n")
       .slice(-9000),
     currentConversation: {

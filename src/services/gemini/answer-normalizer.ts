@@ -1,5 +1,6 @@
 import { answerSchema, type Answer } from "../../shared/contracts";
 import { classifyQuestion } from "../interview/pipeline";
+import { detectedCodeLanguage } from "../../shared/code-language";
 
 export class AnswerFormatError extends Error {
   constructor(public readonly fields: string[]) {
@@ -54,7 +55,9 @@ export function normalizeAnswer(raw: string, question: string): Answer {
     keyPoints: value.keyPoints ?? [],
     code: optionalText(value.code),
     codeExplanation: value.codeExplanation,
-    language: optionalText(value.language),
+    language:
+      (typeof value.code === "string" && detectedCodeLanguage(value.code)) ||
+      optionalText(value.language),
     timeComplexity: optionalText(value.timeComplexity),
     spaceComplexity: optionalText(value.spaceComplexity),
     edgeCases: value.edgeCases ?? [],

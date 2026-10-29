@@ -14,6 +14,7 @@ export class GeminiError extends Error {
     public code: ErrorCode,
     message: string,
     public retryable = false,
+    public allowFallback = true,
   ) {
     super(message);
   }
@@ -38,7 +39,7 @@ export class GeminiErrorHandler {
     if (status === 404)
       return new GeminiError(
         "MODEL",
-        "Selected model is unavailable on this endpoint. Choose an accessible REST model in Settings; no substitute was used.",
+        "Selected model is unavailable on this endpoint. Check model access in Settings.",
       );
     if (status === 429)
       return new GeminiError(

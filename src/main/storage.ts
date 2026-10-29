@@ -19,7 +19,7 @@ export class LocalStore {
       existsSync(path) ? readFileSync(path) : undefined,
     );
     db.run(
-      "PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, started REAL NOT NULL, data TEXT NOT NULL)",
+      "PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, started REAL NOT NULL, data TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started DESC);",
     );
     return new LocalStore(db, path);
   }
@@ -55,7 +55,7 @@ export class LocalStore {
   }
   history(): SessionRecord[] {
     const stmt = this.db.prepare(
-      "SELECT data FROM sessions ORDER BY started DESC LIMIT 100",
+      "SELECT data FROM sessions ORDER BY started DESC LIMIT 200",
     );
     const rows: SessionRecord[] = [];
     try {
@@ -65,6 +65,28 @@ export class LocalStore {
       stmt.free();
     }
     return rows;
+  }
+  updateSession(update: {
+    id: string;
+    title?: string;
+    notes?: string;
+    tags?: string[];
+  }): boolean {
+    const stmt = this.db.prepare("SELECT data FROM sessions WHERE id=?");
+    try {
+      stmt.bind([update.id]);
+      if (!stmt.step()) return false;
+      const session = JSON.parse(
+        stmt.getAsObject().data as string,
+      ) as SessionRecord;
+      if (update.title !== undefined) session.title = update.title;
+      if (update.notes !== undefined) session.notes = update.notes;
+      if (update.tags !== undefined) session.tags = update.tags;
+      this.saveSession(session);
+      return true;
+    } finally {
+      stmt.free();
+    }
   }
   deleteSession(id?: string) {
     if (id) this.db.run("DELETE FROM sessions WHERE id=?", [id]);

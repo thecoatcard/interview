@@ -1,0 +1,12 @@
+{
+  "readOnly": true,
+  "checks": {
+    "mainMatchesBuild": true,
+    "preloadMatchesBuild": true,
+    "liveWorkerMatchesBuild": true,
+    "helperMatchesBuild": true,
+    "rendererMatchesBuild": true,
+    "packagedHelperReadsDisplay": true,
+    "packagedHelperReadsWindowInventory": true
+  }
+}

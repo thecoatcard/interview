@@ -6,9 +6,9 @@
   "inputMatchesExpected": true,
   "semanticQuestion": true,
   "questionMatchesExpected": true,
-  "outputTranscription": true,
+  "outputTranscription": false,
   "outputAudio": true,
   "answer": true,
   "closed": true,
-  "failure": null
+  "failure": "Error"
 }

@@ -60,6 +60,7 @@ const TurnCard = memo(function TurnCard({
   const [expanded, setExpanded] = useState(false);
   const answer = turn.answer;
   const body = answer?.answer || pendingPreview;
+  const isStreaming = turn.status === "pending" && !!body;
   const code = answer?.code;
   const language =
     requestedProgrammingLanguage(answer?.language ?? "") ??
@@ -67,14 +68,15 @@ const TurnCard = memo(function TurnCard({
     defaultLanguage;
   return (
     <article
-      className="float-turn"
+      className={`float-turn ${isStreaming ? "streaming-active" : ""}`}
       data-turn-id={turn.id}
       data-status={turn.status}
+      data-streaming={isStreaming ? "true" : undefined}
       aria-label={turn.question}
     >
       <header className="float-focus-question">
-        <div>
-          <span className="float-label">
+        <div className="float-question-content">
+          <span className="float-label question-badge">
             {turn.source === "interview"
               ? "INTERVIEW QUESTION"
               : turn.source === "rewrite"
@@ -89,41 +91,71 @@ const TurnCard = memo(function TurnCard({
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
             >
-              {expanded ? "Show less" : "Full question"}
+              <Icon name="chevron" size={12} />
+              <span>{expanded ? "Show less" : "Full question"}</span>
             </button>
           )}
         </div>
-        <CopyButton
-          text={
-            body
-              ? [turn.question, body, code, answer?.codeExplanation]
-                  .filter(Boolean)
-                  .join("\n\n")
-              : ""
-          }
-          onCopy={onCopy}
-        />
+        <div className="float-question-actions">
+          <CopyButton
+            text={
+              body
+                ? [turn.question, body, code, answer?.codeExplanation]
+                    .filter(Boolean)
+                    .join("\n\n")
+                : ""
+            }
+            onCopy={onCopy}
+          />
+        </div>
       </header>
       <section
-        className="float-focus-answer"
+        className={`float-focus-answer ${isStreaming ? "streaming" : ""}`}
         data-ready={turn.status === "complete"}
+        data-streaming={isStreaming ? "true" : undefined}
       >
-        <span className="float-label">
-          {pendingPreview && !answer ? "ANSWER PREVIEW" : "ANSWER"}
-        </span>
+        <div className="float-answer-header">
+          <span className={`float-label ${isStreaming ? "streaming-label" : ""}`}>
+            {isStreaming ? (
+              <>
+                <span className="stream-dot" />
+                STREAMING ANSWER
+                <span className="stream-waves" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </>
+            ) : pendingPreview && !answer ? (
+              "ANSWER PREVIEW"
+            ) : (
+              "ANSWER"
+            )}
+          </span>
+        </div>
         {body ? (
-          <RichText text={body} />
+          <div className={`float-answer-body ${isStreaming ? "is-streaming" : ""}`}>
+            <RichText text={body} />
+            {isStreaming && (
+              <span className="float-streaming-cursor" aria-hidden="true" />
+            )}
+          </div>
         ) : (
           <p
             className="float-pending"
             role={turn.status === "pending" ? "status" : undefined}
           >
-            {turn.status === "pending"
-              ? "Preparing your response…"
-              : turn.status === "cancelled"
-                ? "Response cancelled. Your question is kept here."
-                : turn.error ||
-                  "The response could not be prepared. Ask again to retry."}
+            {turn.status === "pending" ? (
+              <span className="float-pending-loading">
+                <span className="activity-indicator" />
+                Preparing your response…
+              </span>
+            ) : turn.status === "cancelled" ? (
+              "Response cancelled. Your question is kept here."
+            ) : (
+              turn.error ||
+              "The response could not be prepared. Ask again to retry."
+            )}
           </p>
         )}
       </section>
@@ -153,6 +185,7 @@ const TurnCard = memo(function TurnCard({
                 "float-code-status " + (answer?.codeVerification?.status ?? "")
               }
             >
+              <span className="status-indicator-dot" />
               {
                 {
                   pending: "Testing…",
@@ -162,14 +195,18 @@ const TurnCard = memo(function TurnCard({
                 }[answer?.codeVerification?.status ?? "unavailable"]
               }
             </span>
-            <CopyButton text={code} code onCopy={onCopy} />
+            <div className="float-code-actions">
+              <CopyButton text={code} code onCopy={onCopy} />
+            </div>
           </div>
           <Code code={code} language={answer?.language} />
         </section>
       )}
       {code && answer?.codeExplanation && (
         <section className="float-code-walkthrough">
-          <span className="float-label">CODE WALKTHROUGH</span>
+          <div className="float-walkthrough-header">
+            <span className="float-label">CODE WALKTHROUGH</span>
+          </div>
           <RichText text={answer.codeExplanation} />
         </section>
       )}
@@ -189,6 +226,8 @@ export function FloatingAnswer({
   onClear,
   defaultLanguage,
   chatBusy = false,
+  active = false,
+  onStartLive,
 }: {
   question: string;
   answer: Answer | null;
@@ -202,6 +241,8 @@ export function FloatingAnswer({
   onClear: () => Promise<unknown>;
   defaultLanguage: string;
   chatBusy?: boolean;
+  active?: boolean;
+  onStartLive?: () => void;
 }) {
   const [message, setMessage] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -300,25 +341,43 @@ export function FloatingAnswer({
             ))
           ) : (
             <div className="float-empty">
-              <Icon name="Agent tools" size={26} />
+              <Icon name="Interview" size={28} />
               <h2>Ready when you are.</h2>
               <p>
                 Live answers and follow-up chats stay here until you clear the
                 conversation.
               </p>
+              {!active && onStartLive && (
+                <button
+                  type="button"
+                  className="primary"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    marginTop: 8,
+                    padding: "7px 15px",
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                  onClick={onStartLive}
+                >
+                  <Icon name="play" size={13} />
+                  <span>Start Live Session</span>
+                </button>
+              )}
             </div>
           )}
         </div>
       </div>
       <div className="float-state" role="status">
         {busy ? (
-          <>
+          <div className="float-state-pill">
             <span className="activity-indicator" />
-            {chatBusy ? "Preparing follow-up…" : "Preparing answer…"}
-          </>
-        ) : (
-          ""
-        )}
+            <span>{chatBusy ? "Preparing follow-up…" : "Preparing answer…"}</span>
+          </div>
+        ) : null}
       </div>
       <form
         className="float-chat"
@@ -334,40 +393,48 @@ export function FloatingAnswer({
             .catch(() => setMessage((current) => current || sent));
         }}
       >
-        <textarea
-          ref={textarea}
-          aria-label="Chat follow-up"
-          placeholder="Ask a follow-up…"
-          rows={1}
-          maxLength={12000}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        {chatBusy ? (
-          <button type="button" onClick={onCancel}>
-            <Icon name="stop" size={14} />
-            <span>Stop</span>
-          </button>
-        ) : (
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || !message.trim()}
-          >
-            <Icon name="send" size={16} />
-            <span>Send</span>
-          </button>
-        )}
+        <div className="float-input-wrapper">
+          <textarea
+            ref={textarea}
+            aria-label="Chat follow-up"
+            placeholder="Ask a follow-up… (Enter to send)"
+            rows={1}
+            maxLength={12000}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+        </div>
+        <div className="float-chat-actions">
+          {chatBusy ? (
+            <button
+              type="button"
+              className="danger float-stop-btn"
+              onClick={onCancel}
+            >
+              <Icon name="stop" size={14} />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="primary float-send-btn"
+              disabled={busy || !message.trim()}
+            >
+              <Icon name="send" size={15} />
+              <span>Send</span>
+            </button>
+          )}
+        </div>
       </form>
     </section>
   );

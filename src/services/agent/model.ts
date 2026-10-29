@@ -10,6 +10,7 @@ import { redactContact } from "./knowledge";
 import type { Generate } from "../gemini/answers";
 import { lookupOfficialDocs } from "./official-docs";
 import { textThinking } from "../interview/latency";
+import { withTextFallback, type FallbackNotice } from "../gemini/fallback";
 
 export type JsonRequest = <T>(
   model: string,
@@ -88,8 +89,25 @@ export class AgentModel {
     private key: () => string,
     private generate: Generate = (key, params) =>
       new GoogleGenAI({ apiKey: key }).models.generateContent(params),
+    private fallback: FallbackNotice = () => {},
   ) {}
   readonly json: JsonRequest = async (
+    model,
+    system,
+    input,
+    schema,
+    signal,
+    options,
+  ) => {
+    return withTextFallback(
+      model,
+      signal,
+      (selected, scoped) =>
+        this.jsonAttempt(selected, system, input, schema, scoped, options),
+      this.fallback,
+    );
+  };
+  private readonly jsonAttempt: JsonRequest = async (
     model,
     system,
     input,
@@ -162,17 +180,23 @@ export class AgentModel {
     }
     let response: Awaited<ReturnType<Generate>>;
     try {
-      response = await this.generate(this.key(), {
+      response = await withTextFallback(
         model,
-        contents: `Research this public technical question using only official documentation: ${sanitized}. Search within: ${officialDomains.join(", ")}. Include version limitations.`,
-        config: {
-          systemInstruction: officialResearchPolicy,
-          tools: [{ googleSearch: {} }],
-          httpOptions: { retryOptions: { attempts: 1 } },
-          maxOutputTokens: 2500,
-          abortSignal: signal,
-        },
-      });
+        signal,
+        (selected, scoped) =>
+          this.generate(this.key(), {
+            model: selected,
+            contents: `Research this public technical question using only official documentation: ${sanitized}. Search within: ${officialDomains.join(", ")}. Include version limitations.`,
+            config: {
+              systemInstruction: officialResearchPolicy,
+              tools: [{ googleSearch: {} }],
+              httpOptions: { retryOptions: { attempts: 1 } },
+              maxOutputTokens: 2500,
+              abortSignal: scoped,
+            },
+          }),
+        this.fallback,
+      );
     } catch (error) {
       if (signal.aborted) throw error;
       return lookupOfficialDocs(sanitized, version, signal);

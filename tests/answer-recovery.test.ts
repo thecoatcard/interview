@@ -134,7 +134,8 @@ describe("bounded automatic SDK answer recovery", () => {
       code: "INVALID_RESPONSE",
       message: expect.stringContaining("automatic recovery"),
     });
-    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate).toHaveBeenCalledTimes(4);
+    expect(generate.mock.calls[2][1].model).toBe("gemini-3.1-flash-lite");
   });
   it("regenerates truncated responses with a larger budget even if the text happens to parse", async () => {
     const generate = vi
@@ -153,7 +154,7 @@ describe("bounded automatic SDK answer recovery", () => {
       code: "INVALID_RESPONSE",
       message: expect.stringContaining("shorter answer"),
     });
-    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate).toHaveBeenCalledTimes(4);
   });
   it("does not repair or invent an answer for a blocked response", async () => {
     const generate = vi
@@ -164,7 +165,7 @@ describe("bounded automatic SDK answer recovery", () => {
     });
     expect(generate).toHaveBeenCalledTimes(1);
   });
-  it("never retries authentication failures and does not echo provider secrets", async () => {
+  it("tries the fallback once on authentication failures and never echoes provider secrets", async () => {
     const generate = vi
       .fn<Generate>()
       .mockRejectedValue({ status: 403, message: "private-provider-body" });
@@ -172,7 +173,7 @@ describe("bounded automatic SDK answer recovery", () => {
       code: "PERMISSION",
       message: expect.not.stringContaining("private-provider-body"),
     });
-    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledTimes(2);
   });
   it("honors cancellation before issuing the repair", async () => {
     const abort = new AbortController();

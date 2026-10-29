@@ -44,8 +44,14 @@ describe("configuration and contracts", () => {
   it("rejects Live models on REST endpoints", () => {
     expect(() => requireRestModel("gemini-3.8-live")).toThrow("WebSockets");
   });
-  it("defaults to no transcript retention", () => {
+  it("defaults to no transcript retention, taskbar display, and humanized speech", () => {
     expect(settingsSchema.parse({}).retainHistory).toBe(false);
+    expect(settingsSchema.parse({}).systemTray).toBe(false);
+    expect(settingsSchema.parse({ systemTray: true }).systemTray).toBe(true);
+    expect(settingsSchema.parse({}).humanizeSpeech).toBe(true);
+    expect(settingsSchema.parse({ humanizeSpeech: false }).humanizeSpeech).toBe(
+      false,
+    );
   });
   it("validates complete answers", () => {
     expect(answerSchema.parse(answerFixture)).toEqual(answerFixture);

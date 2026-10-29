@@ -20,6 +20,38 @@ const chat = (
     () => {},
   );
 describe("REST is used for streamed manual chat (mocked HTTP)", () => {
+  it("discards a failed partial response before publishing the fallback text", async () => {
+    const encoder = new TextEncoder();
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"candidates":[{"content":{"parts":[{"text":"Abandoned partial"}]}}]}\n\n',
+          ),
+        );
+      },
+      pull(controller) {
+        controller.error(new Error("Connection dropped"));
+      },
+    });
+    const http = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(broken))
+      .mockResolvedValueOnce(stream("Complete fallback"));
+    const delta = vi.fn();
+    const service = new GeminiTextService(() => "synthetic", http);
+    expect(
+      await service.chat(
+        "gemini-3.5-flash-lite",
+        [{ role: "user", text: "Hello" }],
+        "",
+        new AbortController().signal,
+        delta,
+      ),
+    ).toBe("Complete fallback");
+    expect(delta).toHaveBeenCalledExactlyOnceWith("Complete fallback");
+    expect(service.activeModel).toBe("gemini-3.1-flash-lite");
+  });
   it("requests structured JSON through REST for internal review tasks", async () => {
     const http = vi
       .fn<typeof fetch>()
@@ -62,7 +94,7 @@ describe("REST is used for streamed manual chat (mocked HTTP)", () => {
     ).rejects.toMatchObject({ code: "MISSING_KEY" });
     expect(http).not.toHaveBeenCalled();
   });
-  it("does not retry authentication or missing model errors", async () => {
+  it("tries the REST-compatible fallback once on authentication or unavailable models", async () => {
     for (const status of [400, 401, 403, 404]) {
       const http = vi
         .fn<typeof fetch>()
@@ -70,7 +102,8 @@ describe("REST is used for streamed manual chat (mocked HTTP)", () => {
       await expect(
         chat(new GeminiTextService(() => "key", http)),
       ).rejects.toBeDefined();
-      expect(http).toHaveBeenCalledTimes(1);
+      expect(http).toHaveBeenCalledTimes(2);
+      expect(http.mock.calls[1][0]).toContain("gemini-3.1-flash-lite:");
     }
   });
   it("retries transient HTTP failures with bounded backoff", async () => {

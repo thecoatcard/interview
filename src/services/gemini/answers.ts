@@ -12,8 +12,12 @@ import { interviewResponsePolicy } from "../interview/response-policy";
 import {
   codingTaskPolicy,
   structuredAnswerPolicy,
+  behavioralQuestionPolicy,
+  systemDesignQuestionPolicy,
+  humanSpokenRealismPolicy,
 } from "../interview/model-prompts";
 import { requiresCodeOutput } from "../../shared/request-intent";
+import { withTextFallback, type FallbackNotice } from "./fallback";
 import {
   compactAnswerContext,
   textThinking,
@@ -46,14 +50,21 @@ const coach =
   "\n" +
   codingTaskPolicy +
   "\n" +
-  structuredAnswerPolicy;
+  structuredAnswerPolicy +
+  "\n" +
+  behavioralQuestionPolicy +
+  "\n" +
+  systemDesignQuestionPolicy +
+  "\n" +
+  humanSpokenRealismPolicy;
 export class GeminiAnswerService {
   private generate: Generate;
   private stream?: StreamGenerate;
   private client?: { key: string; value: GoogleGenAI };
   private sdk(key: string) {
-    if (this.client?.key !== key)
-      this.client = { key, value: new GoogleGenAI({ apiKey: key }) };
+    const cleanKey = key.trim().replace(/^["']|["']$/g, "").replace(/[\r\n\t]/g, "").trim();
+    if (this.client?.key !== cleanKey)
+      this.client = { key: cleanKey, value: new GoogleGenAI({ apiKey: cleanKey }) };
     return this.client.value;
   }
   constructor(
@@ -61,6 +72,7 @@ export class GeminiAnswerService {
     generate?: Generate,
     private recovery: (event: string) => void = () => {},
     stream?: StreamGenerate,
+    private fallback: FallbackNotice = () => {},
   ) {
     this.generate =
       generate ??
@@ -133,6 +145,35 @@ export class GeminiAnswerService {
     } as GenerateContentResponse;
   }
   async answer(
+    model: string,
+    question: string,
+    context: string,
+    instruction: string,
+    signal: AbortSignal,
+    mode: ResponseMode = "fast",
+    preview?: (text: string) => void,
+  ): Promise<Answer> {
+    requireRestModel(model);
+    return withTextFallback(
+      model,
+      signal,
+      (selected, scoped) =>
+        this.answerAttempt(
+          selected,
+          question,
+          context,
+          instruction,
+          scoped,
+          mode,
+          preview,
+        ),
+      (from, to) => {
+        preview?.("");
+        this.fallback(from, to);
+      },
+    );
+  }
+  private async answerAttempt(
     model: string,
     question: string,
     context: string,
@@ -223,6 +264,8 @@ export class GeminiAnswerService {
           throw new GeminiError(
             "INVALID_RESPONSE",
             "Gemini did not return a usable answer. Try rephrasing the question.",
+            false,
+            false,
           );
         const text = candidate?.content?.parts
           ? candidate.content.parts

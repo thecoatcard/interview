@@ -82,6 +82,8 @@ export const settingsSchema = z.object({
   alwaysOnTop: z.boolean().default(true),
   opacity: z.number().min(0.4).max(1).default(1),
   questionDebounceMs: z.number().int().min(300).max(2000).default(800),
+  systemTray: z.boolean().default(false),
+  humanizeSpeech: z.boolean().default(true),
   shortcuts: z
     .object({
       toggle: z.string().max(80),
@@ -197,8 +199,14 @@ export type SessionRecord = {
   ended: number | null;
   answers: Answer[];
   transcripts: Segment[];
+  title?: string;
+  notes?: string;
+  tags?: string[];
 };
 export type AppState = {
+  tutor?: import("./tutor").TutorState;
+  activeLiveModel?: string;
+  modelNotice?: string;
   agent?: AgentSnapshot;
   profile: Profile;
   settings: Settings;
@@ -229,6 +237,22 @@ export type AppState = {
   diagnostics: { event: string; timestamp: number; durationMs?: number }[];
 };
 export type Command =
+  | { type: "tutorStart"; value: { goal: string } }
+  | { type: "tutorStop" }
+  | { type: "tutorText"; value: string }
+  | { type: "tutorAudio"; value: string }
+  | { type: "tutorMic"; value: boolean }
+  | { type: "tutorSources" }
+  | { type: "tutorShare"; value: string | null }
+  | { type: "tutorFolder" }
+  | { type: "tutorSave"; value: { path: string; content: string } }
+  | { type: "tutorClear" }
+  | { type: "tutorCodePopup"; value: boolean }
+  | { type: "computerWindows" }
+  | { type: "computerSelect"; value: string }
+  | { type: "computerEnable"; value: boolean }
+  | { type: "computerStop" }
+  | { type: "computerApproval"; value: { id: string; approved: boolean } }
   | { type: "dismissError" }
   | { type: "appearance"; value: z.input<typeof appearanceSchema> }
   | { type: "agentTool"; value: { name: string; args: unknown } }
@@ -263,6 +287,10 @@ export type Command =
   | { type: "sources" }
   | { type: "selectSource"; value: string }
   | { type: "history" }
+  | {
+      type: "updateSession";
+      value: { id: string; title?: string; notes?: string; tags?: string[] };
+    }
   | { type: "deleteSession"; value: string }
   | { type: "clearHistory" }
   | { type: "float" }
@@ -277,6 +305,9 @@ export type Command =
 export type Result<T = unknown> =
   { ok: true; value: T } | { ok: false; error: string };
 export type Bridge = {
+  onTutorAudio: (
+    cb: (audio: import("./tutor").TutorAudio) => void,
+  ) => () => void;
   state: () => Promise<AppState>;
   command: <T = unknown>(command: Command) => Promise<Result<T>>;
   onState: (cb: (state: AppState) => void) => () => void;

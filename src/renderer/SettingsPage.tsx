@@ -5,7 +5,7 @@ import {
   type Command,
   type Settings,
 } from "../shared/contracts";
-import { SwitchRow } from "./ui";
+import { SwitchRow, Icon } from "./ui";
 import { useSavedDraft } from "./hooks";
 const categories = [
   "Connection",
@@ -108,7 +108,7 @@ export function SettingsForm({
       <div className="settings-content">
         <section {...panel("Connection")}>
           <span className="eyebrow">CONNECTION</span>
-          <h2>Gemini Live and REST chat</h2>
+          <h2>Gemini Live and SDK chat</h2>
           <p className="connection-status">
             <span className={`status-dot ${state.hasKey ? "recording" : ""}`} />
             {state.hasKey
@@ -132,7 +132,7 @@ export function SettingsForm({
               disabled={busy || !state.hasKey}
               onClick={() => void run({ type: "health" })}
             >
-              Test REST chat
+              Test chat connection (SDK)
             </button>
             <button
               type="button"
@@ -161,10 +161,12 @@ export function SettingsForm({
           <details className="help-details">
             <summary>How these connections work</summary>
             <p>
-              Manual chat uses REST. Audio uses the persistent Live connection;
-              automatic answers use the text model. No model is silently
-              substituted. Connectivity tests send small requests and may incur
-              API charges. Save model changes before testing.
+              Manual chat uses the Gemini SDK. Audio uses the persistent Live connection;
+              automatic answers use the text model. Live fallback:
+              gemini-3.8-live-extended-thinking. Text model fallback:
+              gemini-3.1-flash-lite. Fallback use is shown in the workspace.
+              Connectivity tests send small requests and may incur API charges.
+              Save model changes before testing.
             </p>
           </details>
           <button
@@ -231,6 +233,12 @@ export function SettingsForm({
             description="Results identify code that actually ran and checks that are unavailable."
             checked={draft.codeExecutionEnabled}
             onChange={(v) => update("codeExecutionEnabled", v)}
+          />
+          <SwitchRow
+            label="Human-like conversational grammar & natural speech"
+            description="Instructs AI to use realistic, conversational spoken phrasing, natural contractions, and authentic spoken cadence instead of sterile, 100% textbook-perfect formal essay grammar."
+            checked={draft.humanizeSpeech}
+            onChange={(v) => update("humanizeSpeech", v)}
           />
         </section>
         <section {...panel("Appearance")}>
@@ -323,6 +331,47 @@ export function SettingsForm({
             label="Keep the floating panel above other windows"
             checked={draft.alwaysOnTop}
             onChange={(v) => update("alwaysOnTop", v)}
+          />
+          <div className="settings-section-divider" />
+          <span className="eyebrow">APPLICATION DISPLAY</span>
+          <p className="muted" style={{ margin: "6px 0 10px" }}>
+            Choose whether the application is shown on the taskbar or docked in the system tray.
+          </p>
+          <div className="tray-toggle-container">
+            <div
+              className="segmented-toggle"
+              role="group"
+              aria-label="Application display location"
+            >
+              <button
+                type="button"
+                className={`segment-btn ${!draft.systemTray ? "active" : ""}`}
+                aria-pressed={!draft.systemTray}
+                onClick={() => update("systemTray", false)}
+              >
+                <Icon name="taskbar" size={15} />
+                <span>Taskbar</span>
+              </button>
+              <button
+                type="button"
+                className={`segment-btn ${draft.systemTray ? "active" : ""}`}
+                aria-pressed={draft.systemTray}
+                onClick={() => update("systemTray", true)}
+              >
+                <Icon name="tray" size={15} />
+                <span>System tray</span>
+              </button>
+            </div>
+          </div>
+          <SwitchRow
+            label="Show application in system tray instead of taskbar"
+            description={
+              draft.systemTray
+                ? "The application is docked in the system notification tray and hidden from the taskbar."
+                : "The application is visible in the taskbar."
+            }
+            checked={draft.systemTray}
+            onChange={(v) => update("systemTray", v)}
           />
         </section>
         <section {...panel("Capture & privacy")}>

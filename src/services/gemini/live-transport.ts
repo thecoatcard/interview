@@ -6,13 +6,16 @@ import type {
 } from "@google/genai";
 import { GeminiError, GeminiErrorHandler } from "./errors";
 export interface LiveConnection {
+  model?: string;
   sendAudio(data: string): Promise<boolean>;
+  sendVideo?(data: string): void;
   endAudio(): void;
-  sendText(text: string): void;
+  sendText(text: string, image?: string): void;
   sendToolResponse?(responses: FunctionResponse[]): void;
   close(): void;
 }
 export type LiveCallbacks = {
+  model?: (model: string) => void;
   message: (message: LiveServerMessage) => void;
   closed: (error: GeminiError) => void;
 };
@@ -116,7 +119,7 @@ export function createSdkConnector(workerFile: string): LiveConnector {
                           true,
                         ),
                       ),
-                    1500,
+                    4000,
                   ),
                 };
                 worker.postMessage({ type: "audio", id: current, data });
@@ -125,8 +128,11 @@ export function createSdkConnector(workerFile: string): LiveConnector {
             endAudio: () => {
               if (!disposed) worker.postMessage({ type: "end" });
             },
-            sendText: (text) => {
-              if (!disposed) worker.postMessage({ type: "text", text });
+            sendVideo: (data) => {
+              if (!disposed) worker.postMessage({ type: "video", data });
+            },
+            sendText: (text, image) => {
+              if (!disposed) worker.postMessage({ type: "text", text, image });
             },
             sendToolResponse: (responses) => {
               if (!disposed)
@@ -139,23 +145,36 @@ export function createSdkConnector(workerFile: string): LiveConnector {
           pending.resolve(true);
           pending = undefined;
         } else if (event.type === "message") callbacks.message(event.message);
-        else if (event.type === "connectError")
+        else if (event.type === "connectError") {
+          const raw = event.message || "";
+          const isDns = /eai_again|getaddrinfo|enotfound/i.test(raw);
+          const msg = isDns
+            ? "Cannot resolve generativelanguage.googleapis.com. Check your network connection or DNS settings."
+            : event.message
+              ? `Live connection failed (${event.message}). Check your network and model access.`
+              : "Live connection failed. Check your network and model access.";
           fail(
             typeof event.status === "number"
               ? GeminiErrorHandler.http(event.status)
-              : new GeminiError(
-                  "NETWORK",
-                  "Live connection failed. Check your network and model access.",
-                  true,
-                ),
+              : new GeminiError("NETWORK", msg, true),
           );
-        else if (event.type === "close") {
+        } else if (event.type === "close") {
           const category = event.category as string | undefined;
+          const rawReason =
+            typeof event.reason === "string" && event.reason.trim()
+              ? event.reason.trim()
+              : "";
+          const isDns = /eai_again|getaddrinfo|enotfound/i.test(rawReason);
+          const detail = isDns
+            ? ": DNS lookup failed for generativelanguage.googleapis.com. Check your network or DNS settings."
+            : rawReason
+              ? `: ${rawReason}`
+              : "";
           fail(
             category === "MODEL"
               ? new GeminiError(
                   "MODEL",
-                  `Live model ${model} is unavailable to this key or endpoint. No model was substituted.`,
+                  `Live model ${model} is unavailable to this key or endpoint.`,
                 )
               : category === "AUTH"
                 ? GeminiErrorHandler.http(401)
@@ -165,18 +184,26 @@ export function createSdkConnector(workerFile: string): LiveConnector {
                     ? GeminiErrorHandler.http(429)
                     : new GeminiError(
                         "NETWORK",
-                        "Gemini Live disconnected. Reconnecting when safe.",
+                        `Gemini Live disconnected ${ready ? "after setup" : "during setup"}${detail} (close code ${typeof event.code === "number" ? event.code : "unknown"}).`,
                         true,
                       ),
           );
         } else if (event.type === "socketError" || event.type === "sendError") {
+          const raw =
+            typeof event.message === "string" ? event.message.trim() : "";
+          const isDns = /eai_again|getaddrinfo|enotfound/i.test(raw);
+          const detail = isDns
+            ? ": DNS lookup failed for generativelanguage.googleapis.com"
+            : raw
+              ? `: ${raw}`
+              : "";
           // Close carries the actionable protocol reason; a short grace period avoids losing it.
           setTimeout(
             () =>
               fail(
                 new GeminiError(
                   "NETWORK",
-                  "Gemini Live socket failed. Check your connection.",
+                  `Gemini Live socket failed${detail}. Check your connection.`,
                   true,
                 ),
               ),

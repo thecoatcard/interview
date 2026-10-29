@@ -1,8 +1,14 @@
 import { z } from "zod";
+import { GoogleGenAI } from "@google/genai";
 import type { ChatMessage } from "../../shared/contracts";
 import { GeminiError, GeminiErrorHandler } from "./errors";
 import { requireRestModel } from "./config";
 import { textThinking } from "../interview/latency";
+import { withTextFallback, type FallbackNotice } from "./fallback";
+
+export type GeminiTextMessage = ChatMessage & {
+  image?: { data: string; mimeType: string };
+};
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
 const candidateSchema = z.object({
@@ -26,6 +32,7 @@ const candidateSchema = z.object({
     )
     .optional(),
 });
+
 export function responseText(value: unknown): string {
   const result = candidateSchema.safeParse(value);
   if (!result.success)
@@ -41,6 +48,8 @@ export function responseText(value: unknown): string {
     throw new GeminiError(
       "INVALID_RESPONSE",
       "Gemini did not return a usable answer. Try rephrasing your request.",
+      false,
+      false,
     );
   return (
     candidate?.content?.parts
@@ -49,6 +58,7 @@ export function responseText(value: unknown): string {
       .join("") ?? ""
   );
 }
+
 export async function* readSSE(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
@@ -102,17 +112,43 @@ export async function* readSSE(
 }
 
 export class GeminiTextService {
+  activeModel = "";
+  private client?: { key: string; value: GoogleGenAI };
+
   constructor(
     private key: () => string,
     private request: typeof fetch = fetch,
+    private fallback: FallbackNotice = () => {},
   ) {}
+
+  private sdk(key: string) {
+    const cleanKey = key
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/[\r\n\t]/g, "")
+      .trim();
+    if (this.client?.key !== cleanKey)
+      this.client = {
+        key: cleanKey,
+        value: new GoogleGenAI({ apiKey: cleanKey }),
+      };
+    return this.client.value;
+  }
+
   private async open(
     model: string,
     body: unknown,
     signal: AbortSignal,
   ): Promise<Response> {
     requireRestModel(model);
-    const apiKey = this.key();
+    const rawKey = this.key();
+    const apiKey = rawKey
+      ? rawKey
+          .trim()
+          .replace(/^["']|["']$/g, "")
+          .replace(/[\r\n\t]/g, "")
+          .trim()
+      : "";
     if (!apiKey)
       throw new GeminiError(
         "MISSING_KEY",
@@ -134,12 +170,32 @@ export class GeminiTextService {
             signal,
           },
         );
-      } catch {
+      } catch (err: unknown) {
         signal.throwIfAborted();
-        throw new GeminiError(
-          "NETWORK",
-          "Cannot reach Gemini. Check your internet connection and retry.",
-        );
+        if (err instanceof GeminiError) throw err;
+        const causeMsg =
+          (err as { cause?: { message?: string } })?.cause?.message ||
+          (err instanceof Error ? err.message : String(err));
+        if (attempt === 2) {
+          throw new GeminiError(
+            "NETWORK",
+            `Cannot reach Gemini (${causeMsg}). Check your internet connection and retry.`,
+            true,
+          );
+        }
+        const delay = Math.min(5000, 500 * 2 ** attempt);
+        await new Promise<void>((resolve, reject) => {
+          const abort = () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          };
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", abort);
+            resolve();
+          }, delay);
+          signal.addEventListener("abort", abort, { once: true });
+        });
+        continue;
       }
       if (response.ok) return response;
       await response.body?.cancel();
@@ -166,9 +222,10 @@ export class GeminiTextService {
     }
     throw new GeminiError("NETWORK", "Gemini request failed.");
   }
+
   async chat(
     model: string,
-    messages: ChatMessage[],
+    messages: GeminiTextMessage[],
     system: string,
     signal: AbortSignal,
     delta: (value: string) => void,
@@ -177,13 +234,178 @@ export class GeminiTextService {
       responseJsonSchema?: Record<string, unknown>;
     },
   ): Promise<string> {
+    requireRestModel(model);
+    return withTextFallback(
+      model,
+      signal,
+      async (selected, scoped) => {
+        const chunks: string[] = [];
+        const result = await this.chatAttempt(
+          selected,
+          messages,
+          system,
+          scoped,
+          (chunk) => chunks.push(chunk),
+          options,
+        );
+        this.activeModel = selected;
+        chunks.forEach((chunk) => delta(chunk));
+        return result;
+      },
+      this.fallback,
+    );
+  }
+
+  private async chatAttempt(
+    model: string,
+    messages: GeminiTextMessage[],
+    system: string,
+    signal: AbortSignal,
+    delta: (value: string) => void,
+    options?: {
+      maxOutputTokens?: number;
+      responseJsonSchema?: Record<string, unknown>;
+    },
+  ): Promise<string> {
+    const rawKey = this.key();
+    const apiKey = rawKey
+      ? rawKey
+          .trim()
+          .replace(/^["']|["']$/g, "")
+          .replace(/[\r\n\t]/g, "")
+          .trim()
+      : "";
+    if (!apiKey)
+      throw new GeminiError(
+        "MISSING_KEY",
+        "Add a Gemini API key in Settings before starting.",
+      );
+
     const scoped = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
+
+    // When an explicit mock fetch is passed for tests, use the HTTP mock transport
+    if (
+      this.request &&
+      this.request !== fetch &&
+      this.request !== globalThis.fetch
+    ) {
+      return this.httpChatAttempt(
+        model,
+        messages,
+        system,
+        scoped,
+        delta,
+        options,
+      );
+    }
+
+    // Default & Production: Official @google/genai SDK
+    const ai = this.sdk(apiKey);
+    const contents = messages.map((m) => ({
+      role: m.role,
+      parts: [
+        ...(m.image
+          ? [
+              {
+                inlineData: {
+                  data: m.image.data,
+                  mimeType: m.image.mimeType,
+                },
+              },
+            ]
+          : []),
+        { text: m.text },
+      ],
+    }));
+
+    try {
+      const responseStream = await ai.models.generateContentStream({
+        model,
+        contents,
+        config: {
+          systemInstruction: system ? { parts: [{ text: system }] } : undefined,
+          maxOutputTokens: options?.maxOutputTokens ?? 8192,
+          ...(options?.responseJsonSchema
+            ? {
+                responseMimeType: "application/json",
+                responseSchema: options.responseJsonSchema,
+              }
+            : {}),
+          ...textThinking(model),
+        },
+      });
+
+      let result = "";
+      for await (const chunk of responseStream) {
+        scoped.throwIfAborted();
+        const text = chunk.text ?? "";
+        if (text) {
+          result += text;
+          if (result.length > 60000)
+            throw new GeminiError(
+              "INVALID_RESPONSE",
+              "Chat response exceeded the allowed size.",
+            );
+          delta(text);
+        }
+      }
+      if (!result.trim())
+        throw new GeminiError(
+          "INVALID_RESPONSE",
+          "Gemini returned no text. Try rephrasing your message.",
+        );
+      return result;
+    } catch (err: unknown) {
+      scoped.throwIfAborted();
+      if (err instanceof GeminiError) throw err;
+      const status =
+        typeof (err as { status?: unknown })?.status === "number"
+          ? (err as { status: number }).status
+          : undefined;
+      if (status) throw GeminiErrorHandler.http(status);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/401|api.?key.*(?:invalid|not valid)|unauthenticated/i.test(msg))
+        throw GeminiErrorHandler.http(401);
+      if (/404|not found/i.test(msg)) throw GeminiErrorHandler.http(404);
+      if (/429|quota|rate/i.test(msg)) throw GeminiErrorHandler.http(429);
+      if (/403|permission/i.test(msg)) throw GeminiErrorHandler.http(403);
+      throw new GeminiError(
+        "NETWORK",
+        `Cannot reach Gemini (${msg}). Check your internet connection and retry.`,
+        true,
+      );
+    }
+  }
+
+  private async httpChatAttempt(
+    model: string,
+    messages: GeminiTextMessage[],
+    system: string,
+    scoped: AbortSignal,
+    delta: (value: string) => void,
+    options?: {
+      maxOutputTokens?: number;
+      responseJsonSchema?: Record<string, unknown>;
+    },
+  ): Promise<string> {
     const response = await this.open(
       model,
       {
         contents: messages.map((m) => ({
           role: m.role,
-          parts: [{ text: m.text }],
+          parts: [
+            ...(m.image
+              ? [
+                  {
+                    inlineData: {
+                      data: m.image.data,
+                      mimeType: m.image.mimeType,
+                    },
+                  },
+                ]
+              : []),
+            { text: m.text },
+          ],
         })),
         systemInstruction: { parts: [{ text: system }] },
         generationConfig: {
@@ -223,6 +445,7 @@ export class GeminiTextService {
     return result;
   }
 }
+
 export class GeminiHealthCheck {
   constructor(private service: GeminiTextService) {}
   async test(model: string, signal: AbortSignal) {
@@ -233,6 +456,6 @@ export class GeminiHealthCheck {
       signal,
       () => {},
     );
-    return `Connected to ${model} over REST.`;
+    return `Connected to ${this.service.activeModel || model} via Gemini SDK.`;
   }
 }

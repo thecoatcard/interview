@@ -37,3 +37,25 @@ export function requestedProgrammingLanguage(text: string): string | undefined {
   ];
   return mentioned.length === 1 ? mentioned[0] : undefined;
 }
+export function detectedCodeLanguage(code: string): string | undefined {
+  if (
+    /\bimport\s+java\.|\bpublic\s+(?:static\s+)?String\[\]\s+\w+\s*\(|\bnew\s+HashMap\s*</.test(
+      code,
+    )
+  )
+    return "Java";
+}
+
+export const supportedCodeLanguages = [
+  "TypeScript",
+  "JavaScript",
+  "Python",
+  "Java",
+  "C++",
+  "C#",
+  "Go",
+  "Rust",
+  "SQL",
+  "Kotlin",
+  "Swift",
+] as const;

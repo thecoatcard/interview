@@ -1,0 +1,12 @@
+{
+  "syntheticOnly": true,
+  "connected": true,
+  "model": "gemini-3.8-live-extended-thinking",
+  "audioBytes": 264964,
+  "toolCalls": 0,
+  "statuses": [
+    "IN_PROGRESS",
+    "IDLE"
+  ],
+  "errorCode": ""
+}

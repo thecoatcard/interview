@@ -31,7 +31,7 @@ export class AudioCapture {
       if (source !== "microphone") {
         const stream = await navigator.mediaDevices.getDisplayMedia({
           audio: true,
-          video: { width: 1, height: 1, frameRate: 1 },
+          video: true,
         });
         accept(stream);
         if (!stream.getAudioTracks().length)

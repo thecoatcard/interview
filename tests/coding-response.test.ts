@@ -35,6 +35,21 @@ function constraint(c: Controller) {
   });
 }
 describe("coding requests do not become personal-history fallback prose", () => {
+  it("keeps a revised technical answer with an honest warning when the AI reviewer still disagrees", () => {
+    const result = new GroundingReviewer(vi.fn() as JsonRequest).finish(
+      solution,
+      {
+        safe: false,
+        personal: false,
+        evidenceIds: [],
+        warnings: ["Optional reviewer could not establish the tradeoff."],
+        clarification: null,
+      },
+    );
+    expect(result.answer).toBe(solution.answer);
+    expect(result.code).toBe(solution.code);
+    expect(result.grounding?.status).toBe("unchecked");
+  });
   it("separates the pre-code logic from the post-code walkthrough without moving either", async () => {
     const text =
       "First, compute the complement and track original indices.\n```typescript\nfunction twoSum() { return [0, 1]; }\n```\n### Walkthrough\nThe function returns the two original indices.";
