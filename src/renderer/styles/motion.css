@@ -1,64 +1,138 @@
+/* ==========================================================================
+   Motion System: Springs, Transitions, Keyframes & Accessibility
+   ========================================================================== */
+
+/* --- Keyframe Animations --- */
+
 @keyframes content-enter {
   from {
-    opacity: 0.55;
-    transform: translateY(5px);
+    opacity: 0;
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
+
 @keyframes window-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.99);
+    transform: translateY(12px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translateY(0) scale(1);
   }
 }
+
 @keyframes response-enter {
   from {
-    opacity: 0.35;
+    opacity: 0;
     transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translateY(0);
   }
 }
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes working-glow {
   0%,
   100% {
-    opacity: 0.5;
+    opacity: 0.55;
   }
   50% {
     opacity: 1;
   }
 }
+
+/* Elegant recording pulse with expanding glowing ripple */
+@keyframes ripple-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.6);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(244, 63, 94, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
+  }
+}
+
+@keyframes live-recording-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 3px rgba(244, 63, 94, 0.6));
+  }
+  50% {
+    transform: scale(1.18);
+    filter: drop-shadow(0 0 9px rgba(244, 63, 94, 0.95));
+  }
+}
+
+/* Accent glowing ripple for active or streaming states */
+@keyframes accent-ripple {
+  0% {
+    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.6);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(99, 102, 241, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+  }
+}
+
+/* Refined shimmer sweep for loading skeletons */
+@keyframes shimmer-sweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* --- Entrance Assignments --- */
+
 .shell,
 .floating {
-  animation: window-enter 260ms var(--ease) both;
+  animation: window-enter 280ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
+
 .page-heading,
 .agent-workspace > .card,
 .tool-tile,
 details[open] > :not(summary) {
-  animation: content-enter 200ms var(--ease) both;
+  animation: content-enter 220ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
+
 .tool-tile:nth-child(3n + 2) {
-  animation-duration: 240ms;
+  animation-duration: 250ms;
 }
+
 .tool-tile:nth-child(3n) {
-  animation-duration: 280ms;
+  animation-duration: 290ms;
 }
+
 .message,
 .float-turn,
 .tool-output,
 .agent-note {
-  animation: response-enter 220ms var(--ease) both;
+  animation: response-enter 240ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
+
 .markdown > p,
 .markdown > ul,
 .markdown > ol,
@@ -66,13 +140,62 @@ details[open] > :not(summary) {
 .markdown > h2,
 .markdown > h3,
 .float-focus-code {
-  animation: response-enter 180ms var(--ease) both;
+  animation: response-enter 200ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
-.float-turn[data-status="pending"] .float-pending,
-.tool-running svg,
+
+.main-content > .hero,
+.main-content > .card,
+.settings-panel:not([hidden]),
+.preserved-page:not([hidden]) > form,
+.float-empty {
+  animation: content-enter var(--motion-enter, 180ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.toast {
+  animation: content-enter 160ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.float-focus-answer[data-ready="true"] {
+  animation: content-enter 150ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+/* --- Live Pulse & Indicators --- */
+
+.status-dot.recording {
+  animation:
+    live-recording-pulse 1.6s ease-in-out infinite,
+    ripple-pulse 1.6s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+.floating .title-drag .status-dot.recording {
+  animation:
+    live-recording-pulse 1.5s ease-in-out infinite,
+    ripple-pulse 1.5s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+.float-status-pill.recording {
+  animation: ripple-pulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+/* Refined Skeleton Shimmer */
 .skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.08) 35%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0.08) 65%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  background-size: 250% 100%;
+  animation: shimmer-sweep 2s infinite ease-in-out;
+}
+
+.float-turn[data-status="pending"] .float-pending,
+.tool-running svg {
   animation: working-glow 1400ms ease-in-out infinite;
 }
+
 .float-turn[data-status="pending"]:not([data-streaming="true"]) .markdown::after {
   content: "";
   display: inline-block;
@@ -81,38 +204,79 @@ details[open] > :not(summary) {
   margin-left: 5px;
   border-radius: 2px;
   background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
   animation: working-glow 1000ms ease-in-out infinite;
 }
-.tool-tile {
+
+/* --- Micro-interactions & Smooth Transitions --- */
+
+/* Hover lifts on cards, stats, and tool tiles */
+.stat,
+.tool-tile,
+.history-card,
+.history-entry,
+.insight-card,
+.distilled-summary-card {
   transition:
-    border-color 160ms,
-    box-shadow 160ms;
+    transform var(--motion-fast, 110ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--motion-normal, 220ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow var(--motion-normal, 220ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    background var(--motion-fast, 110ms) ease;
 }
+
 .tool-tile:hover {
-  border-color: #bfef8a48;
-  box-shadow: 0 12px 32px #0003;
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, 0.38);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 16px rgba(99, 102, 241, 0.12);
 }
+
+.stat:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, 0.3);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), 0 0 12px rgba(99, 102, 241, 0.08);
+}
+
+/* Button micro-interactions: tactile active press & smooth transitions */
+button {
+  transition:
+    background var(--motion-fast, 110ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--motion-fast, 110ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    color var(--motion-fast, 110ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow var(--motion-fast, 110ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 90ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+button:hover:enabled {
+  transform: translateY(-1px);
+}
+
+button:active:enabled {
+  transform: translateY(0) scale(0.98);
+}
+
+/* Tabs and navigation indicators */
 .tabs button,
 nav button,
-.switch-track {
+.switch-track,
+.view-mode-pill,
+.tab-btn,
+.segment-btn,
+.action-btn,
+.filter-chip {
   transition:
-    background 140ms,
-    color 140ms,
-    border-color 140ms;
+    background 180ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    color 180ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color 180ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 160ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow 180ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
-.main-content > .hero,
-.main-content > .card,
-.settings-panel:not([hidden]),
-.preserved-page:not([hidden]) > form,
-.float-empty {
-  animation: content-enter var(--motion-enter) var(--ease) both;
+
+nav button:hover:not(.active) {
+  transform: translateX(2px);
 }
-.toast {
-  animation: content-enter 140ms var(--ease) both;
-}
-.float-focus-answer[data-ready="true"] {
-  animation: content-enter 130ms var(--ease) both;
-}
+
+/* --- Strict Accessibility & Reduced Motion / Contrast Compliance --- */
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -122,6 +286,7 @@ nav button,
     scroll-behavior: auto !important;
   }
 }
+
 :root[data-motion="reduced"] *,
 :root[data-motion="reduced"] *::before,
 :root[data-motion="reduced"] *::after {
@@ -129,15 +294,18 @@ nav button,
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
 :root[data-appearance="solid"] .floating,
 :root[data-appearance="reduced"] .floating {
   backdrop-filter: none;
 }
+
 @media (prefers-reduced-transparency: reduce) {
   .floating {
     backdrop-filter: none;
   }
 }
+
 @media (forced-colors: active) {
   * {
     scrollbar-color: auto;

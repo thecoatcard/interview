@@ -25,19 +25,20 @@ export function SettingsForm({
 }: {
   state: AppState;
   onSave: (settings: Settings) => Promise<boolean>;
-  onCommand: (command: Command) => Promise<void>;
+  onCommand: (command: Command) => Promise<boolean | void>;
   onAppearance: (value: Settings["appearance"]) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useSavedDraft(state.settings);
   const [category, setCategory] = useState<Category>("Connection");
   const [busy, setBusy] = useState(false);
+  const [pastedKey, setPastedKey] = useState("");
   const dirty = JSON.stringify(draft) !== JSON.stringify(state.settings);
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
   const run = async (command: Command) => {
     setBusy(true);
     try {
-      await onCommand(command);
+      return await onCommand(command);
     } finally {
       setBusy(false);
     }
@@ -52,10 +53,18 @@ export function SettingsForm({
   return (
     <form
       className="settings-layout"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        void onSave(draft).finally(() => setBusy(false));
+        try {
+          if (pastedKey) {
+            const ok = await run({ type: "saveKey", value: { key: pastedKey } });
+            if (ok) setPastedKey("");
+          }
+          await onSave(draft);
+        } finally {
+          setBusy(false);
+        }
       }}
     >
       <div
@@ -116,16 +125,43 @@ export function SettingsForm({
               : "API key required"}
           </p>
           <p className="muted">
-            Import your API key from a local file. Credentials stay in the
-            desktop service and are encrypted with operating system storage.
+            Paste your Gemini API key directly. The key is encrypted with
+            operating system storage and never saved in plaintext.
           </p>
           <div className="row">
+            <label>
+              API key
+              <input
+                type="password"
+                value={pastedKey}
+                onChange={(e) => setPastedKey(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (pastedKey) {
+                      void run({
+                        type: "saveKey",
+                        value: { key: pastedKey },
+                      }).then((ok) => {
+                        if (ok) setPastedKey("");
+                      });
+                    }
+                  }
+                }}
+                disabled={busy}
+                placeholder="Paste your Gemini API key"
+              />
+            </label>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void run({ type: "importKey" })}
+              disabled={busy || !pastedKey}
+              onClick={async () => {
+                const ok = await run({ type: "saveKey", value: { key: pastedKey } });
+                if (ok) setPastedKey("");
+              }}
             >
-              Import API key
+              Save API key
             </button>
             <button
               type="button"
@@ -161,8 +197,8 @@ export function SettingsForm({
           <details className="help-details">
             <summary>How these connections work</summary>
             <p>
-              Manual chat uses the Gemini SDK. Audio uses the persistent Live connection;
-              automatic answers use the text model. Live fallback:
+              Manual chat uses the Gemini SDK. Audio uses the persistent Live
+              connection; automatic answers use the text model. Live fallback:
               gemini-3.8-live-extended-thinking. Text model fallback:
               gemini-3.1-flash-lite. Fallback use is shown in the workspace.
               Connectivity tests send small requests and may incur API charges.
@@ -251,16 +287,22 @@ export function SettingsForm({
           <div className="appearance-options">
             {(["glass", "reduced", "solid"] as const).map((mode) => (
               <label
-                className={`appearance-option ${draft.appearance.mode === mode ? "selected" : ""}`}
+                className={`appearance-option ${(draft.appearance?.mode ?? "glass") === mode ? "selected" : ""}`}
                 key={mode}
               >
                 <input
                   type="radio"
                   name="appearance-mode"
                   value={mode}
-                  checked={draft.appearance.mode === mode}
+                  checked={(draft.appearance?.mode ?? "glass") === mode}
                   onChange={() =>
-                    update("appearance", { ...draft.appearance, mode })
+                    update("appearance", {
+                      ...(draft.appearance ?? {
+                        surfaceStrength: 0.92,
+                        reduceMotion: false,
+                      }),
+                      mode,
+                    })
                   }
                 />
                 <span className={`material-swatch ${mode}`} />
@@ -276,16 +318,19 @@ export function SettingsForm({
           </div>
           <label>
             Surface strength ·{" "}
-            {Math.round(draft.appearance.surfaceStrength * 100)}%
+            {Math.round((draft.appearance?.surfaceStrength ?? 0.92) * 100)}%
             <input
               type="range"
               min={0.82}
               max={1}
               step={0.01}
-              value={draft.appearance.surfaceStrength}
+              value={draft.appearance?.surfaceStrength ?? 0.92}
               onChange={(e) =>
                 update("appearance", {
-                  ...draft.appearance,
+                  ...(draft.appearance ?? {
+                    mode: "glass",
+                    reduceMotion: false,
+                  }),
                   surfaceStrength: Number(e.target.value),
                 })
               }
@@ -294,9 +339,15 @@ export function SettingsForm({
           <SwitchRow
             label="Reduce motion"
             description="Operating system reduced-motion preferences are always respected."
-            checked={draft.appearance.reduceMotion}
+            checked={draft.appearance?.reduceMotion ?? false}
             onChange={(v) =>
-              update("appearance", { ...draft.appearance, reduceMotion: v })
+              update("appearance", {
+                ...(draft.appearance ?? {
+                  mode: "glass",
+                  surfaceStrength: 0.92,
+                }),
+                reduceMotion: v,
+              })
             }
           />
           <button
@@ -305,7 +356,13 @@ export function SettingsForm({
             disabled={busy}
             onClick={() => {
               setBusy(true);
-              void onAppearance(draft.appearance).finally(() => setBusy(false));
+              void onAppearance(
+                draft.appearance ?? {
+                  mode: "glass",
+                  surfaceStrength: 0.92,
+                  reduceMotion: false,
+                },
+              ).finally(() => setBusy(false));
             }}
           >
             Apply appearance
@@ -335,7 +392,8 @@ export function SettingsForm({
           <div className="settings-section-divider" />
           <span className="eyebrow">APPLICATION DISPLAY</span>
           <p className="muted" style={{ margin: "6px 0 10px" }}>
-            Choose whether the application is shown on the taskbar or docked in the system tray.
+            Choose whether the application is shown on the taskbar or docked in
+            the system tray.
           </p>
           <div className="tray-toggle-container">
             <div
@@ -419,7 +477,7 @@ export function SettingsForm({
           </p>
           <div className="form-grid">
             {(
-              Object.keys(draft.shortcuts) as (keyof Settings["shortcuts"])[]
+              Object.keys(draft.shortcuts ?? {}) as (keyof Settings["shortcuts"])[]
             ).map((key) => (
               <label key={key}>
                 {
@@ -431,10 +489,10 @@ export function SettingsForm({
                   }[key]
                 }
                 <input
-                  value={draft.shortcuts[key]}
+                  value={draft.shortcuts?.[key] ?? ""}
                   onChange={(e) =>
                     update("shortcuts", {
-                      ...draft.shortcuts,
+                      ...(draft.shortcuts ?? {}),
                       [key]: e.target.value,
                     })
                   }
@@ -450,9 +508,9 @@ export function SettingsForm({
             Timings only. No secrets, audio or transcript content.
           </p>
           <div className="diagnostics">
-            {state.diagnostics.length ? (
-              state.diagnostics.map((entry, i) => (
-                <div key={i}>
+            {(state.diagnostics ?? []).length ? (
+              (state.diagnostics ?? []).map((entry, i) => (
+                <div key={`${entry.timestamp}-${entry.event}-${i}`}>
                   <time>{new Date(entry.timestamp).toLocaleTimeString()}</time>
                   <span>{entry.event}</span>
                   <strong>

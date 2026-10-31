@@ -171,13 +171,21 @@ export class GeminiLiveService {
   }
   private message(message: LiveServerMessage) {
     if (message.sessionResumptionUpdate)
-      this.handle = message.sessionResumptionUpdate.resumable
-        ? message.sessionResumptionUpdate.newHandle
-        : undefined;
+      this.handle =
+        message.sessionResumptionUpdate.resumable &&
+        message.sessionResumptionUpdate.newHandle
+          ? message.sessionResumptionUpdate.newHandle
+          : undefined;
     const content = message.serverContent;
     if (content) {
-      if (content.interimInputTranscription)
+      if (content.interimInputTranscription) {
+        clearTimeout(this.finalizeTimer);
         this.normalizer?.input(content.interimInputTranscription, true);
+        this.finalizeTimer = setTimeout(
+          () => this.normalizer?.finish(),
+          this.debounce,
+        );
+      }
       if (content.inputTranscription) {
         clearTimeout(this.finalizeTimer);
         this.normalizer?.input(content.inputTranscription);
@@ -223,7 +231,7 @@ export class GeminiLiveService {
             if (signal.aborted || generation !== this.generation) return;
             const response = {
               id,
-              name: call.name,
+              name: call.name ?? "",
               response: result as Record<string, unknown>,
               scheduling: FunctionResponseScheduling.SILENT,
             };
@@ -277,13 +285,16 @@ export class GeminiLiveService {
     const delay = Math.min(4000, 500 * 2 ** this.retries++);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
-      void this.open().catch((error) => {
-        if (!this.lifetime?.signal.aborted)
+      void this.open().catch((err) => {
+        if (!this.lifetime?.signal.aborted) {
+          // Invalidate handle on failed resumption retry
+          this.handle = undefined;
           this.disconnected(
-            error instanceof GeminiError
-              ? error
+            err instanceof GeminiError
+              ? err
               : new GeminiError("NETWORK", "Live reconnection failed.", true),
           );
+        }
       });
     }, delay);
   }

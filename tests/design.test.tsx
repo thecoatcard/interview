@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { FloatingAnswer } from "../src/renderer/FloatingAnswer";
-import { useSavedDraft } from "../src/renderer/hooks";
+import { useSavedDraft, useReducedMotion } from "../src/renderer/hooks";
 import { profileSchema } from "../src/shared/contracts";
 import { chatAnswer } from "../src/services/interview/chat-answer";
 import type { FloatingTurn } from "../src/shared/contracts";
@@ -159,5 +159,36 @@ describe("reading and draft interaction", () => {
     expect((screen.getByLabelText("Role") as HTMLInputElement).value).toBe(
       "Unfinished role",
     );
+  });
+  it("honors data-motion attribute for reduced motion in hooks", async () => {
+    function MotionProbe() {
+      const reduced = useReducedMotion();
+      return <div data-testid="motion">{reduced ? "reduced" : "normal"}</div>;
+    }
+    const { unmount } = render(<MotionProbe />);
+    expect(screen.getByTestId("motion").textContent).toBe("normal");
+
+    document.documentElement.dataset.motion = "reduced";
+    await waitFor(() =>
+      expect(screen.getByTestId("motion").textContent).toBe("reduced"),
+    );
+
+    document.documentElement.dataset.motion = "system";
+    await waitFor(() =>
+      expect(screen.getByTestId("motion").textContent).toBe("normal"),
+    );
+    unmount();
+    delete document.documentElement.dataset.motion;
+  });
+  it("falls back to navigator.clipboard.writeText when bridge copy fails", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    const failingCopy = vi.fn().mockRejectedValue(new Error("Bridge error"));
+    render(<FloatingAnswer {...props} onCopy={failingCopy} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Copy$/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    await screen.findByRole("button", { name: /^Copied$/ });
   });
 });

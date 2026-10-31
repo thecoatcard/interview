@@ -116,8 +116,54 @@ describe("actual isolated QuickJS runtime", { timeout: 15000 }, () => {
       signal(),
     )) as Execution;
     expect(result.error).toBeTruthy();
+    expect(result.error).not.toBe("[object Object]");
+    expect(result.error).toContain("interrupted");
     expect(Date.now() - started).toBeLessThan(5000);
   }, 8000);
+  it("serializes runtime errors properly without [object Object]", async () => {
+    const result = (await tools.run(
+      "tests",
+      {
+        language: "JavaScript",
+        code: "throw new Error('custom failure message');",
+        tests: [],
+      },
+      signal(),
+    )) as Execution;
+    expect(result.executed).toBe(true);
+    expect(result.error).toContain("custom failure message");
+    expect(result.error).not.toContain("[object Object]");
+  });
+  it("marks syntax errors as unexecuted and reports syntax diagnostics", async () => {
+    const result = (await tools.run(
+      "tests",
+      {
+        language: "JavaScript",
+        code: "function ( {",
+        tests: [],
+      },
+      signal(),
+    )) as Execution;
+    expect(result.executed).toBe(false);
+    expect(result.error).toBeTruthy();
+    expect(result.error).not.toContain("[object Object]");
+  });
+  it("resists Object.prototype.then pollution from making synchronous objects appear async", async () => {
+    const result = (await tools.run(
+      "tests",
+      {
+        language: "JavaScript",
+        code: "Object.prototype.then = function() {};",
+        tests: [
+          { name: "sync-object", expression: "({ value: 42 })", expected: { value: 42 } },
+        ],
+      },
+      signal(),
+    )) as Execution;
+    expect(result.executed).toBe(true);
+    expect(result.tests[0].passed).toBe(true);
+    expect(result.tests[0].error).toBeUndefined();
+  });
   it("rejects async test results and terminates on cancellation", async () => {
     const result = (await tools.run(
       "tests",

@@ -50,13 +50,20 @@ export class GeminiErrorHandler {
     return new GeminiError(
       "NETWORK",
       `Gemini request failed (HTTP ${status}). Try again shortly.`,
-      status >= 500,
+      status === 408 || status >= 500,
     );
   }
   static message(error: unknown): string {
     if (error instanceof GeminiError) return error.message;
-    if (error instanceof DOMException && error.name === "AbortError")
+    const name =
+      error instanceof Error ? error.name : (error as { name?: string })?.name;
+    if (
+      name === "AbortError" ||
+      (error instanceof DOMException && error.name === "AbortError")
+    )
       return "Request cancelled.";
+    if (name === "TimeoutError")
+      return "Request timed out. Check your connection and retry.";
     return "Operation failed. Check your connection, permissions and configuration, then retry.";
   }
 }

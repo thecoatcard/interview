@@ -1728,7 +1728,8 @@ export class Controller {
             { maxOutputTokens: 8192 },
           );
           if (!correctLanguage(reply))
-            throw new Error(
+            throw new GeminiError(
+              "INVALID_RESPONSE",
               "Code language rewrite failed. Retry with an explicit language request.",
             );
         }
@@ -2068,7 +2069,8 @@ export class Controller {
             )?.answer
           : (this.state.floatingReply ?? this.state.answer);
         if (!current?.code || this.state.answerBusy || this.state.chatBusy)
-          throw new Error(
+          throw new GeminiError(
+            "BUSY",
             "Wait for a completed code answer before changing language.",
           );
         await this.chat(
@@ -2123,6 +2125,9 @@ export class Controller {
           this.record.answers = [];
           this.record.transcripts = [];
         }
+        break;
+      }
+      case "saveKey": {
         break;
       }
       case "answer":
@@ -2253,7 +2258,7 @@ export class Controller {
         return result;
       }
       default:
-        throw new Error("Unsupported operation.");
+        throw new GeminiError("INVALID_RESPONSE", "Unsupported operation.");
     }
     this.emit();
   }

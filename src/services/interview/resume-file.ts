@@ -19,7 +19,7 @@ export async function readResume(
       clearTimeout(timer);
       void worker.terminate();
       if (error) reject(error);
-      else resolve(text!);
+      else resolve(text!.normalize("NFC").slice(0, 30000));
     };
     const timer = setTimeout(
       () =>

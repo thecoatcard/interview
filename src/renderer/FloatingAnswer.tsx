@@ -27,12 +27,24 @@ function CopyButton({
       disabled={!text}
       onClick={async () => {
         clearTimeout(timer.current);
+        let ok = false;
         try {
           await onCopy(text);
-          setStatus("Copied");
+          ok = true;
         } catch {
-          setStatus("Copy failed");
+          if (
+            typeof navigator !== "undefined" &&
+            navigator.clipboard?.writeText
+          ) {
+            try {
+              await navigator.clipboard.writeText(text);
+              ok = true;
+            } catch {
+              ok = false;
+            }
+          }
         }
+        setStatus(ok ? "Copied" : "Copy failed");
         timer.current = setTimeout(() => setStatus("Copy"), 1600);
       }}
     >
@@ -263,25 +275,31 @@ export function FloatingAnswer({
         ]
       : [];
   const latest = turns.at(-1);
-  // Scroll on new questions and completed responses; ordinary status broadcasts never reset a reader's position.
+  // Scroll on new questions, completed responses, and streaming content updates.
+  const streamLength =
+    latest?.status === "pending" ? (preview?.length ?? 0) : 0;
+  const answerLength = latest?.answer?.answer.length ?? 0;
   const arrival = latest
-    ? latest.id +
-      ":" +
-      latest.status +
-      ":" +
-      (latest.answer?.answer.length ?? 0)
+    ? `${latest.id}:${latest.status}:${answerLength}:${streamLength}`
     : "empty";
   useLayoutEffect(() => {
     const node = scroller.current;
     const target = node?.querySelector<HTMLElement>(".float-turn:last-child");
-    if (node && target)
+    if (node && target) {
+      const isReduced =
+        reducedMotion || document.documentElement.dataset.motion === "reduced";
+      const targetTop = target.offsetTop - node.offsetTop;
+      const targetBottom = targetTop + target.offsetHeight;
+      const visibleBottom = node.scrollTop + node.clientHeight;
+      const top =
+        target.offsetHeight > node.clientHeight || targetBottom > visibleBottom
+          ? Math.max(targetTop, node.scrollHeight - node.clientHeight)
+          : targetTop;
       node.scrollTo({
-        top: target.offsetTop - node.offsetTop,
-        behavior:
-          reducedMotion || document.documentElement.dataset.motion === "reduced"
-            ? "instant"
-            : "smooth",
+        top,
+        behavior: isReduced ? "instant" : "smooth",
       });
+    }
   }, [arrival, reducedMotion]);
   useEffect(() => {
     if (textarea.current) {

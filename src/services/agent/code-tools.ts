@@ -27,6 +27,7 @@ export class CodeTools {
       const cleanup = () => {
         clearTimeout(timer);
         signal.removeEventListener("abort", cancel);
+        worker.removeAllListeners();
         void worker.terminate();
       };
       const fail = () => {

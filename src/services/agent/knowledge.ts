@@ -30,7 +30,12 @@ const stop = new Set(
 export const tokens = (text: string) =>
   new Set(
     (text.toLowerCase().match(/[\p{L}\p{N}+#]+/gu) ?? [])
-      .filter((t) => t.length > 2 && !stop.has(t))
+      .filter(
+        (t) =>
+          (t.length > 2 ||
+            ["go", "c#", "js", "ts", "db", "ui", "ai", "os"].includes(t)) &&
+          !stop.has(t),
+      )
       .map((t) => t.replace(/s$/, "")),
   );
 export function score(text: string, query: string) {

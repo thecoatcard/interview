@@ -43,7 +43,4 @@ await build({
   external: ["electron"],
   sourcemap: true,
 });
-await copyFile(
-  "src/main/computer/windows-helper.ps1",
-  "dist/main/windows-helper.ps1",
-);
+

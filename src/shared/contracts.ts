@@ -204,7 +204,6 @@ export type SessionRecord = {
   tags?: string[];
 };
 export type AppState = {
-  tutor?: import("./tutor").TutorState;
   activeLiveModel?: string;
   modelNotice?: string;
   agent?: AgentSnapshot;
@@ -237,22 +236,7 @@ export type AppState = {
   diagnostics: { event: string; timestamp: number; durationMs?: number }[];
 };
 export type Command =
-  | { type: "tutorStart"; value: { goal: string } }
-  | { type: "tutorStop" }
-  | { type: "tutorText"; value: string }
-  | { type: "tutorAudio"; value: string }
-  | { type: "tutorMic"; value: boolean }
-  | { type: "tutorSources" }
-  | { type: "tutorShare"; value: string | null }
-  | { type: "tutorFolder" }
-  | { type: "tutorSave"; value: { path: string; content: string } }
-  | { type: "tutorClear" }
-  | { type: "tutorCodePopup"; value: boolean }
-  | { type: "computerWindows" }
-  | { type: "computerSelect"; value: string }
-  | { type: "computerEnable"; value: boolean }
-  | { type: "computerStop" }
-  | { type: "computerApproval"; value: { id: string; approved: boolean } }
+  | { type: "importKey" }
   | { type: "dismissError" }
   | { type: "appearance"; value: z.input<typeof appearanceSchema> }
   | { type: "agentTool"; value: { name: string; args: unknown } }
@@ -269,7 +253,10 @@ export type Command =
   | { type: "deleteMaterial"; value: string }
   | { type: "profile"; value: Profile }
   | { type: "settings"; value: Settings }
-  | { type: "importKey" }
+  | {
+      type: "saveKey";
+      value: { key: string };
+    }
   | { type: "removeKey" }
   | { type: "health" }
   | { type: "liveHealth" }
@@ -305,9 +292,6 @@ export type Command =
 export type Result<T = unknown> =
   { ok: true; value: T } | { ok: false; error: string };
 export type Bridge = {
-  onTutorAudio: (
-    cb: (audio: import("./tutor").TutorAudio) => void,
-  ) => () => void;
   state: () => Promise<AppState>;
   command: <T = unknown>(command: Command) => Promise<Result<T>>;
   onState: (cb: (state: AppState) => void) => () => void;

@@ -90,7 +90,7 @@ async function boundedText(response: Response) {
       chunks.push(value);
     }
   } finally {
-    await reader.cancel();
+    await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
   return new TextDecoder().decode(Buffer.concat(chunks));
@@ -101,16 +101,25 @@ export async function lookupOfficialDocs(
   signal: AbortSignal,
   request: typeof fetch = fetch,
 ) {
-  const selected = catalog.filter((d) => d.match.test(query)).slice(0, 2);
+  const matches = catalog.filter((d) => d.match.test(query));
+  const selected = matches
+    .map((doc) => ({
+      doc,
+      relevance: score(doc.title + " " + doc.url, query),
+    }))
+    .sort((a, b) => b.relevance - a.relevance)
+    .map((x) => x.doc)
+    .slice(0, 2);
   const documents = await Promise.all(
     selected.map(async (document) => {
       try {
         let url = document.url;
+        const cleanVersion = version.replace(/^v/i, "").split(".")[0];
         if (
           url.includes("postgresql.org/docs/") &&
-          /^(?:1[2-9]|current)$/.test(version)
+          /^(?:1[2-9]|current)$/.test(cleanVersion)
         )
-          url = url.replace("/current/", `/${version}/`);
+          url = url.replace("/current/", `/${cleanVersion}/`);
         const response = await request(url, {
           redirect: "error",
           signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]),
@@ -130,10 +139,12 @@ export async function lookupOfficialDocs(
           .replace(/&lt;/g, "<")
           .replace(/&gt;/g, ">")
           .replace(/&quot;/g, '"')
+          .replace(/&apos;|&#39;/g, "'")
           .split(/\n+/)
           .map((text) => text.replace(/\s+/g, " ").trim())
           .filter((text) => text.length > 40)
           .map((text) => ({ text, rank: score(text, query) }))
+          .filter((p) => p.rank > 0)
           .sort((a, b) => b.rank - a.rank)
           .slice(0, 3)
           .map((p) => p.text.slice(0, 350));

@@ -2,7 +2,7 @@ import { OverviewPage } from "./OverviewPage";
 import { ProfileForm } from "./ProfilePage";
 import { SettingsForm } from "./SettingsPage";
 import { HistoryPage } from "./HistoryPage";
-import { Icon, ConfirmButton } from "./ui";
+import { Icon } from "./ui";
 import {
   responseModeInstruction,
   type ResponseDepth,
@@ -23,7 +23,7 @@ import type {
   SessionRecord,
 } from "../shared/contracts";
 import { AudioCapture, type CaptureSource } from "../services/audio/capture";
-import { AnswerCard, RichText } from "./components";
+import { AnswerCard, RichText, ErrorBoundary } from "./components";
 import { AgentPanel, Clarification } from "./AgentPanel";
 import { FloatingAnswer } from "./FloatingAnswer";
 
@@ -32,9 +32,9 @@ export type Page =
   | "Interview"
   | "Manual chat"
   | "Profile"
+  | "Agent tools"
   | "History"
-  | "Settings"
-  | "Agent tools";
+  | "Settings";
 const pages: [Page, string][] = [
   ["Overview", "◈"],
   ["Interview", "◉"],
@@ -93,10 +93,26 @@ export function App() {
     [],
   );
 
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const expandTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(closeTimer.current);
+      clearTimeout(expandTimer.current);
+      clearTimeout(flashTimer.current);
+    };
+  }, []);
+
   const handleClose = useCallback(() => {
     if (isFloating) {
       setFloatingClosing(true);
-      setTimeout(() => void send({ type: "window", value: "close" }), 220);
+      clearTimeout(closeTimer.current);
+      closeTimer.current = setTimeout(
+        () => void send({ type: "window", value: "close" }),
+        220,
+      );
     } else {
       void send({ type: "window", value: "close" });
     }
@@ -105,12 +121,17 @@ export function App() {
   const handleExpand = useCallback(() => {
     if (isFloating) {
       setFloatingClosing(true);
-      setTimeout(() => void send({ type: "workspace" }), 220);
+      clearTimeout(expandTimer.current);
+      expandTimer.current = setTimeout(
+        () => void send({ type: "workspace" }),
+        220,
+      );
     }
   }, [isFloating, send]);
   const flash = useCallback((text: string) => {
     setNotice(text);
-    setTimeout(() => setNotice(""), 8000);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setNotice(""), 8000);
   }, []);
   useEffect(() => {
     if (!window.copilot) return;
@@ -510,48 +531,50 @@ export function App() {
             </button>
           </div>
         )}
-        <FloatingAnswer
-          question={state.floatingReply?.question ?? state.question}
-          answer={state.floatingReply ?? state.answer}
-          history={state.floatingHistory}
-          busy={state.answerBusy || state.chatBusy}
-          chatBusy={state.floatingChatBusy}
-          onClear={async () => {
-            setLocalError("");
-            await send({ type: "clearFloatingHistory" });
-          }}
-          defaultLanguage={state.settings.defaultCodeLanguage}
-          onChat={async (message) => {
-            setLocalError("");
-            const result = await window.copilot.command({
-              type: "chat",
-              value: { message, useContext: true, floating: true },
-            });
-            if (!result.ok) {
-              setLocalError(result.error);
-              return false;
-            }
-            const latest = await window.copilot.state();
-            return !latest.error;
-          }}
-          onLanguage={async (value, entryId) => {
-            setLocalError("");
-            await send({ type: "codeLanguage", value, entryId });
-          }}
-          onCancel={() => {
-            void send({ type: "cancelChat" });
-          }}
-          preview={state.answerPreview}
-          active={active}
-          onStartLive={state.hasKey ? () => void start() : undefined}
-          onCopy={async (value) => {
-            const result = await window.copilot.command({
-              type: "copy",
-              value,
-            });
-            if (!result.ok) throw new Error(result.error);
-          }}
-        />
+        <ErrorBoundary fallbackTitle="Floating conversation unavailable">
+          <FloatingAnswer
+            question={state.floatingReply?.question ?? state.question}
+            answer={state.floatingReply ?? state.answer}
+            history={state.floatingHistory}
+            busy={state.answerBusy || state.chatBusy}
+            chatBusy={state.floatingChatBusy}
+            onClear={async () => {
+              setLocalError("");
+              await send({ type: "clearFloatingHistory" });
+            }}
+            defaultLanguage={state.settings.defaultCodeLanguage}
+            onChat={async (message) => {
+              setLocalError("");
+              const result = await window.copilot.command({
+                type: "chat",
+                value: { message, useContext: true, floating: true },
+              });
+              if (!result.ok) {
+                setLocalError(result.error);
+                return false;
+              }
+              const latest = await window.copilot.state();
+              return !latest.error;
+            }}
+            onLanguage={async (value, entryId) => {
+              setLocalError("");
+              await send({ type: "codeLanguage", value, entryId });
+            }}
+            onCancel={() => {
+              void send({ type: "cancelChat" });
+            }}
+            preview={state.answerPreview}
+            active={active}
+            onStartLive={state.hasKey ? () => void start() : undefined}
+            onCopy={async (value) => {
+              const result = await window.copilot.command({
+                type: "copy",
+                value,
+              });
+              if (!result.ok) throw new Error(result.error);
+            }}
+          />
+        </ErrorBoundary>
       </div>
     );
   return (
@@ -618,17 +641,23 @@ export function App() {
           </button>
         </div>
         <Clarification state={state} send={send} />
-        {page === "Agent tools" && <AgentPanel state={state} send={send} />}
+        {page === "Agent tools" && (
+          <ErrorBoundary fallbackTitle="Agent tools unavailable">
+            <AgentPanel state={state} send={send} />
+          </ErrorBoundary>
+        )}
         {page === "Overview" && (
-          <OverviewPage
-            name={state.profile.name}
-            role={state.profile.role}
-            hasKey={state.hasKey}
-            textModel={state.settings.textModel}
-            retainHistory={state.settings.retainHistory}
-            sessions={history.length}
-            onNavigate={setPage}
-          />
+          <ErrorBoundary fallbackTitle="Overview unavailable">
+            <OverviewPage
+              name={state.profile.name}
+              role={state.profile.role}
+              hasKey={state.hasKey}
+              textModel={state.settings.textModel}
+              retainHistory={state.settings.retainHistory}
+              sessions={history.length}
+              onNavigate={setPage}
+            />
+          </ErrorBoundary>
         )}
         {page === "Interview" && (
           <>
@@ -1148,7 +1177,8 @@ export function App() {
           </section>
         )}
         <div hidden={page !== "Profile"} className="preserved-page">
-          <ProfileForm
+          <ErrorBoundary fallbackTitle="Profile unavailable">
+            <ProfileForm
             profile={state.profile}
             onSave={async (value) => {
               const result = await window.copilot.command({
@@ -1175,9 +1205,11 @@ export function App() {
               );
             }}
           />
+          </ErrorBoundary>
         </div>
         <div hidden={page !== "Settings"} className="preserved-page">
-          <SettingsForm
+          <ErrorBoundary fallbackTitle="Settings unavailable">
+            <SettingsForm
             state={state}
             onSave={async (value) => {
               const result = await window.copilot.command({
@@ -1199,12 +1231,18 @@ export function App() {
             }}
             onCommand={async (command) => {
               const value = await send<string>(command);
-              if (value) flash(value);
+              if (value) {
+                flash(value);
+                return true;
+              }
+              return false;
             }}
           />
+          </ErrorBoundary>
         </div>
         {page === "History" && (
-          <HistoryPage
+          <ErrorBoundary fallbackTitle="History unavailable">
+            <HistoryPage
             history={history}
             chosenHistory={chosenHistory}
             onSelectSession={setChosenHistory}
@@ -1230,6 +1268,7 @@ export function App() {
             }}
             onNavigateSettings={() => setPage("Settings")}
           />
+          </ErrorBoundary>
         )}
         <footer className="footer">
           <span>Built for practice and permitted assistance.</span>

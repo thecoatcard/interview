@@ -34,7 +34,7 @@ export function ProfileForm({
       {multiline ? (
         <textarea
           id={`profile-${key}`}
-          value={draft[key]}
+          value={draft[key] ?? ""}
           placeholder={placeholder}
           maxLength={30000}
           onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
@@ -42,7 +42,7 @@ export function ProfileForm({
       ) : (
         <input
           id={`profile-${key}`}
-          value={draft[key]}
+          value={draft[key] ?? ""}
           placeholder={placeholder}
           maxLength={30000}
           onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
@@ -50,6 +50,9 @@ export function ProfileForm({
       )}
     </div>
   );
+  const resumeFacts = profile.resumeFacts ?? [];
+  const resumeText = draft.resume ?? "";
+
   return (
     <form
       onSubmit={(e) => {
@@ -124,13 +127,13 @@ export function ProfileForm({
             onClick={() => {
               setImporting(true);
               void onImport()
-                .then((profile) => {
-                  if (profile)
+                .then((importedProfile) => {
+                  if (importedProfile)
                     setDraft((current) => ({
                       ...current,
-                      resume: profile.resume,
-                      resumeFacts: profile.resumeFacts,
-                      resumeExtractedAt: profile.resumeExtractedAt,
+                      resume: importedProfile.resume,
+                      resumeFacts: importedProfile.resumeFacts,
+                      resumeExtractedAt: importedProfile.resumeExtractedAt,
                     }));
                 })
                 .finally(() => setImporting(false));
@@ -149,15 +152,15 @@ export function ProfileForm({
         </p>
         <button
           type="button"
-          disabled={resumeBusy || saving || draft.resume.trim().length < 20}
+          disabled={resumeBusy || saving || resumeText.trim().length < 20}
           onClick={() =>
-            void onExtract(draft.resume).then((profile) => {
-              if (profile)
+            void onExtract(resumeText).then((extractedProfile) => {
+              if (extractedProfile)
                 setDraft((current) => ({
                   ...current,
-                  resume: profile.resume,
-                  resumeFacts: profile.resumeFacts,
-                  resumeExtractedAt: profile.resumeExtractedAt,
+                  resume: extractedProfile.resume,
+                  resumeFacts: extractedProfile.resumeFacts,
+                  resumeExtractedAt: extractedProfile.resumeExtractedAt,
                 }));
             })
           }
@@ -178,24 +181,23 @@ export function ProfileForm({
               : "Resume has unsaved edits; extracted facts refer to the saved version"}
           </p>
         )}
-        {!!profile.resumeFacts.length && (
+        {!!resumeFacts.length && (
           <details className="resume-facts">
-            <summary>{profile.resumeFacts.length} saved resume facts</summary>
-            {[...new Set(profile.resumeFacts.map((fact) => fact.category))].map(
+            <summary>{resumeFacts.length} saved resume facts</summary>
+            {[...new Set(resumeFacts.map((fact) => fact.category))].map(
               (category) => (
                 <details key={category} className="fact-category">
                   <summary>
                     {category} ·{" "}
                     {
-                      profile.resumeFacts.filter(
-                        (fact) => fact.category === category,
-                      ).length
+                      resumeFacts.filter((fact) => fact.category === category)
+                        .length
                     }
                   </summary>
-                  {profile.resumeFacts
+                  {resumeFacts
                     .filter((fact) => fact.category === category)
                     .map((fact, i) => (
-                      <div key={i}>
+                      <div key={`${fact.title}-${i}`}>
                         <strong>{fact.title}</strong>
                         <p>{fact.sourceQuote}</p>
                       </div>

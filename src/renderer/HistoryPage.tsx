@@ -2,16 +2,10 @@ import { useState, useMemo, useRef, useEffect, memo } from "react";
 import {
   type SessionRecord,
   type Command,
-  type Answer,
-  type Segment,
 } from "../shared/contracts";
-import { AnswerCard, RichText, Code } from "./components";
+import { AnswerCard } from "./components";
 import { Icon, ConfirmButton } from "./ui";
-import {
-  cleanTranscriptText,
-  deduplicateAndMergeSegments,
-  distillConversationTranscript,
-} from "../services/interview/transcript-cleaner";
+import { distillConversationTranscript } from "../services/interview/transcript-cleaner";
 export {
   cleanTranscriptText,
   deduplicateAndMergeSegments,
@@ -126,7 +120,8 @@ export function exportSessionToMarkdown(session: SessionRecord): string {
   md += `- **Date:** ${dateStr}\n`;
   md += `- **Duration:** ${duration}\n`;
   md += `- **Status:** ${status}\n`;
-  md += `- **Questions Answered:** ${session.answers.length}\n`;
+  const answers = session.answers ?? [];
+  md += `- **Questions Answered:** ${answers.length}\n`;
 
   if (session.tags && session.tags.length > 0) {
     md += `- **Tags:** ${session.tags.map((t) => `\`#${t}\``).join(" ")}\n`;
@@ -138,10 +133,10 @@ export function exportSessionToMarkdown(session: SessionRecord): string {
 
   md += `\n---\n\n## Questions & Answers\n\n`;
 
-  if (!session.answers.length) {
+  if (!answers.length) {
     md += `*No questions were recorded during this session.*\n\n`;
   } else {
-    session.answers.forEach((ans, idx) => {
+    answers.forEach((ans, idx) => {
       md += `### ${idx + 1}. ${ans.question}\n\n`;
       if (ans.category) md += `**Category:** ${ans.category}  \n`;
       if (ans.timeComplexity || ans.spaceComplexity) {
@@ -278,10 +273,18 @@ export const HistoryPage = memo(function HistoryPage({
     }
   }, [selectedSession]);
 
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
   // Flash copied feedback
   const flashCopied = (label: string) => {
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
     setCopiedNotification(label);
-    setTimeout(() => setCopiedNotification(null), 2000);
+    copiedTimer.current = setTimeout(() => setCopiedNotification(null), 2000);
   };
 
   // Filter history based on search, category, date
@@ -298,7 +301,8 @@ export const HistoryPage = memo(function HistoryPage({
 
       // Category filter
       if (categoryFilter !== "all") {
-        const matchesCategory = s.answers.some(
+        const answers = s.answers ?? [];
+        const matchesCategory = answers.some(
           (a) =>
             a.category === categoryFilter ||
             (categoryFilter === "coding" && (!!a.code || a.category === "coding")),
@@ -317,7 +321,8 @@ export const HistoryPage = memo(function HistoryPage({
       if (s.notes && s.notes.toLowerCase().includes(q)) return true;
 
       // Check answers
-      const matchesAnswer = s.answers.some(
+      const answers = s.answers ?? [];
+      const matchesAnswer = answers.some(
         (a) =>
           a.question.toLowerCase().includes(q) ||
           a.answer.toLowerCase().includes(q) ||
@@ -327,7 +332,8 @@ export const HistoryPage = memo(function HistoryPage({
       if (matchesAnswer) return true;
 
       // Check transcripts
-      const matchesTranscript = s.transcripts.some((t) =>
+      const transcripts = s.transcripts ?? [];
+      const matchesTranscript = transcripts.some((t) =>
         t.text.toLowerCase().includes(q),
       );
       return matchesTranscript;
@@ -341,9 +347,10 @@ export const HistoryPage = memo(function HistoryPage({
     const catCounts: Record<string, number> = {};
 
     history.forEach((s) => {
-      totalQuestions += s.answers.length;
+      const answers = s.answers ?? [];
+      totalQuestions += answers.length;
       if (s.ended) totalTimeMs += Math.max(0, s.ended - s.started);
-      s.answers.forEach((a) => {
+      answers.forEach((a) => {
         const cat = a.category || "General";
         catCounts[cat] = (catCounts[cat] || 0) + 1;
       });

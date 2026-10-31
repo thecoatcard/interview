@@ -1,8 +1,57 @@
 import { Icon, TabBar } from "./ui";
 import Markdown from "react-markdown";
-import { lazy, Suspense, useState, memo, useId } from "react";
+import {
+  lazy,
+  Suspense,
+  useState,
+  memo,
+  useId,
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import type { Answer } from "../shared/contracts";
 import { supportedCodeLanguages } from "../shared/code-language";
+
+export class ErrorBoundary extends Component<
+  { children: ReactNode; fallbackTitle?: string; onReset?: () => void },
+  { hasError: boolean; error: Error | null }
+> {
+  override state = { hasError: false, error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error("ErrorBoundary caught:", error, errorInfo);
+  }
+
+  reset = () => {
+    this.setState({ hasError: false, error: null });
+    this.props.onReset?.();
+  };
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <section className="card error-boundary-fallback" role="alert">
+          <div className="section-heading">
+            <h3>{this.props.fallbackTitle ?? "View unavailable"}</h3>
+          </div>
+          <p className="error-message">
+            {this.state.error?.message ||
+              "An unexpected error occurred while rendering this section."}
+          </p>
+          <button type="button" className="primary" onClick={this.reset}>
+            Reload section
+          </button>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function answerToMarkdown(answer: Answer): string {
   const parts: string[] = [
@@ -11,19 +60,28 @@ export function answerToMarkdown(answer: Answer): string {
     `\n## Answer\n${answer.answer}`,
   ];
   if (answer.keyPoints && answer.keyPoints.length > 0) {
-    parts.push(`\n## Key Talking Points\n` + answer.keyPoints.map((p) => `- ${p}`).join("\n"));
+    parts.push(
+      `\n## Key Talking Points\n` +
+        answer.keyPoints.map((p) => `- ${p}`).join("\n"),
+    );
   }
   if (answer.code) {
-    parts.push(`\n## Implementation (${answer.language || "Code"})\n\`\`\`${(answer.language || "").toLowerCase()}\n${answer.code}\n\`\`\``);
+    parts.push(
+      `\n## Implementation (${answer.language || "Code"})\n\`\`\`${(answer.language || "").toLowerCase()}\n${answer.code}\n\`\`\``,
+    );
   }
   if (answer.codeExplanation) {
     parts.push(`\n## Code Walkthrough\n${answer.codeExplanation}`);
   }
   if (answer.timeComplexity || answer.spaceComplexity) {
-    parts.push(`\n## Complexity\n- **Time**: ${answer.timeComplexity || "N/A"}\n- **Space**: ${answer.spaceComplexity || "N/A"}`);
+    parts.push(
+      `\n## Complexity\n- **Time**: ${answer.timeComplexity || "N/A"}\n- **Space**: ${answer.spaceComplexity || "N/A"}`,
+    );
   }
   if (answer.edgeCases && answer.edgeCases.length > 0) {
-    parts.push(`\n## Edge Cases\n` + answer.edgeCases.map((e) => `- ${e}`).join("\n"));
+    parts.push(
+      `\n## Edge Cases\n` + answer.edgeCases.map((e) => `- ${e}`).join("\n"),
+    );
   }
   if (answer.clarifyingNotes) {
     parts.push(`\n## Additional Notes\n${answer.clarifyingNotes}`);
@@ -51,6 +109,7 @@ export const Code = memo(function Code({
     </Suspense>
   );
 });
+
 export const RichText = memo(function RichText({ text }: { text: string }) {
   return (
     <div className="markdown">
@@ -77,6 +136,7 @@ export const RichText = memo(function RichText({ text }: { text: string }) {
     </div>
   );
 });
+
 export function AnswerCard({
   answer,
   busy,
@@ -93,6 +153,7 @@ export function AnswerCard({
   const tabsId = useId();
   const [tab, setTab] = useState("answer");
   const [language, setLanguage] = useState("TypeScript");
+
   if (busy)
     return (
       <section className="card answer-card" aria-live="polite">
@@ -120,6 +181,7 @@ export function AnswerCard({
         )}
       </section>
     );
+
   if (!answer)
     return (
       <section className="card answer-card empty">
@@ -132,6 +194,10 @@ export function AnswerCard({
         <span className="pill">No generated content yet</span>
       </section>
     );
+
+  const keyPoints = answer.keyPoints ?? [];
+  const edgeCases = answer.edgeCases ?? [];
+
   return (
     <section className="card answer-card">
       <div className="section-heading">
@@ -152,12 +218,12 @@ export function AnswerCard({
               verified by execution.
             </p>
           )}
-          {answer.codeVerification.tests.map((t) => (
-            <p key={t.name}>
+          {(answer.codeVerification.tests ?? []).map((t, i) => (
+            <p key={`${t.name}-${i}`}>
               {t.passed ? "Pass" : "Fail"} · {t.name}: {t.error ?? t.actual}
             </p>
           ))}
-          {answer.codeVerification.diagnostics.map((d, i) => (
+          {(answer.codeVerification.diagnostics ?? []).map((d, i) => (
             <p key={i}>{d}</p>
           ))}
           <p>Passing these cases does not prove correctness for every input.</p>
@@ -167,14 +233,14 @@ export function AnswerCard({
         <details className="answer-review-details">
           <summary>Answer details</summary>
           <p>{answer.grounding.status.replaceAll("-", " ")}</p>
-          {answer.grounding.warnings.map((w) => (
-            <p key={w}>{w}</p>
+          {(answer.grounding.warnings ?? []).map((w, i) => (
+            <p key={`${w}-${i}`}>{w}</p>
           ))}
-          {answer.grounding.evidenceIds.length > 0 && (
+          {(answer.grounding.evidenceIds ?? []).length > 0 && (
             <details>
               <summary>Supporting evidence IDs</summary>
-              {answer.grounding.evidenceIds.map((id) => (
-                <p key={id}>{id}</p>
+              {answer.grounding.evidenceIds.map((id, i) => (
+                <p key={`${id}-${i}`}>{id}</p>
               ))}
               <p>
                 Source links are an AI consistency aid, not independent
@@ -248,11 +314,11 @@ export function AnswerCard({
                 </span>
               )}
             </div>
-            {answer.edgeCases.length > 0 && (
+            {edgeCases.length > 0 && (
               <>
                 <h3>Edge cases</h3>
                 <ul>
-                  {answer.edgeCases.map((p, i) => (
+                  {edgeCases.map((p, i) => (
                     <li key={i}>{p}</li>
                   ))}
                 </ul>
@@ -277,18 +343,21 @@ export function AnswerCard({
                 )}
               </section>
             )}
-            {answer.keyPoints.length > 0 && (
+            {keyPoints.length > 0 && (
               <div className="talking-points">
                 <h3>Key talking points</h3>
                 <ul>
-                  {answer.keyPoints.map((p, i) => (
+                  {keyPoints.map((p, i) => (
                     <li key={i}>{p}</li>
                   ))}
                 </ul>
               </div>
             )}
             {answer.clarifyingNotes && (
-              <details className="answer-review-details"><summary>Additional notes</summary><p>{answer.clarifyingNotes}</p></details>
+              <details className="answer-review-details">
+                <summary>Additional notes</summary>
+                <p>{answer.clarifyingNotes}</p>
+              </details>
             )}
           </>
         )}
@@ -300,12 +369,12 @@ export function AnswerCard({
               [
                 answer.question,
                 answer.answer,
-                ...answer.keyPoints,
+                ...keyPoints,
                 answer.code ?? "",
                 answer.codeExplanation ?? "",
                 answer.timeComplexity ?? "",
                 answer.spaceComplexity ?? "",
-                ...answer.edgeCases,
+                ...edgeCases,
               ]
                 .filter(Boolean)
                 .join("\n\n"),

@@ -35,6 +35,7 @@ export function createSdkConnector(workerFile: string): LiveConnector {
       });
       let ready = false;
       let disposed = false;
+      let socketErrorTimer: ReturnType<typeof setTimeout> | undefined;
       let pending:
         | {
             id: number;
@@ -47,11 +48,20 @@ export function createSdkConnector(workerFile: string): LiveConnector {
         if (disposed) return;
         disposed = true;
         clearTimeout(timeout);
+        if (socketErrorTimer) {
+          clearTimeout(socketErrorTimer);
+          socketErrorTimer = undefined;
+        }
         signal.removeEventListener("abort", abort);
         if (pending) {
           clearTimeout(pending.timer);
           pending.resolve(false);
           pending = undefined;
+        }
+        try {
+          worker.postMessage({ type: "close" });
+        } catch {
+          // Worker might already be terminated
         }
         void worker.terminate();
       };
@@ -159,6 +169,10 @@ export function createSdkConnector(workerFile: string): LiveConnector {
               : new GeminiError("NETWORK", msg, true),
           );
         } else if (event.type === "close") {
+          if (socketErrorTimer) {
+            clearTimeout(socketErrorTimer);
+            socketErrorTimer = undefined;
+          }
           const category = event.category as string | undefined;
           const rawReason =
             typeof event.reason === "string" && event.reason.trim()
@@ -198,17 +212,18 @@ export function createSdkConnector(workerFile: string): LiveConnector {
               ? `: ${raw}`
               : "";
           // Close carries the actionable protocol reason; a short grace period avoids losing it.
-          setTimeout(
-            () =>
+          if (!socketErrorTimer) {
+            socketErrorTimer = setTimeout(() => {
+              socketErrorTimer = undefined;
               fail(
                 new GeminiError(
                   "NETWORK",
                   `Gemini Live socket failed${detail}. Check your connection.`,
                   true,
                 ),
-              ),
-            150,
-          );
+              );
+            }, 150);
+          }
         }
       });
     });

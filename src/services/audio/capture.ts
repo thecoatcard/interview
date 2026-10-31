@@ -6,7 +6,9 @@ export class AudioCapture {
   private node?: AudioWorkletNode;
   private running = false;
   private paused = false;
-  private busy = false;
+  private queue: Float32Array[] = [];
+  private sending = false;
+  private readonly maxQueueSize = 3;
   private generation = 0;
   private sequence = 0;
   constructor(
@@ -18,6 +20,8 @@ export class AudioCapture {
     if (this.running) throw new Error("Capture is already running.");
     this.running = true;
     this.paused = false;
+    this.queue = [];
+    this.sending = false;
     this.sequence = 0;
     const token = ++this.generation;
     const accept = (stream: MediaStream) => {
@@ -54,13 +58,15 @@ export class AudioCapture {
           }),
         );
       if (token !== this.generation) throw new Error("Capture was stopped.");
-      // Chromium's audio engine resamples the hardware input to 16 kHz; no metadata relabeling.
-      const context = new AudioContext({ sampleRate: 16000 });
+      // Prefer requested 16 kHz AudioContext; fall back gracefully if device mandates native rate.
+      // AudioWorklet automatically performs continuous resampling to 16 kHz PCM.
+      let context: AudioContext;
+      try {
+        context = new AudioContext({ sampleRate: 16000 });
+      } catch {
+        context = new AudioContext();
+      }
       this.context = context;
-      if (context.sampleRate !== 16000)
-        throw new Error(
-          "This audio device cannot supply the requested 16 kHz format.",
-        );
       await context.audioWorklet.addModule("./audio-worklet.js");
       if (token !== this.generation) throw new Error("Capture was stopped.");
       const node = new AudioWorkletNode(context, "live-pcm-processor");
@@ -87,29 +93,16 @@ export class AudioCapture {
       const mute = context.createGain();
       mute.gain.value = 0;
       node.connect(mute).connect(context.destination);
-      node.port.onmessage = async (e) => {
+      node.port.onmessage = (e: MessageEvent<{ samples: Float32Array; rate?: number }>) => {
         if (!this.running || this.paused || token !== this.generation) return;
-        if (this.busy) {
+        const samples = e.data?.samples;
+        if (!samples || !(samples instanceof Float32Array)) return;
+        if (this.queue.length >= this.maxQueueSize) {
+          this.queue.shift();
           this.dropped();
-          return;
         }
-        this.busy = true;
-        try {
-          const bytes = encodePcm16(e.data.samples);
-          let binary = "";
-          for (let i = 0; i < bytes.length; i += 8192)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-          await this.send(btoa(binary), this.sequence++);
-        } catch {
-          if (token === this.generation) {
-            this.stop();
-            this.failure(
-              "Live audio streaming failed. Check the error message and restart capture.",
-            );
-          }
-        } finally {
-          if (token === this.generation) this.busy = false;
-        }
+        this.queue.push(samples);
+        void this.processQueue(token);
       };
       await context.resume();
       if (token !== this.generation) throw new Error("Capture was stopped.");
@@ -118,9 +111,38 @@ export class AudioCapture {
       throw error;
     }
   }
+  private async processQueue(token: number) {
+    if (this.sending || !this.running || this.paused || token !== this.generation) return;
+    this.sending = true;
+    try {
+      while (
+        this.queue.length > 0 &&
+        this.running &&
+        !this.paused &&
+        token === this.generation
+      ) {
+        const samples = this.queue.shift()!;
+        const bytes = encodePcm16(samples);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 8192)
+          binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        await this.send(btoa(binary), this.sequence++);
+      }
+    } catch {
+      if (token === this.generation) {
+        this.stop();
+        this.failure(
+          "Live audio streaming failed. Check the error message and restart capture.",
+        );
+      }
+    } finally {
+      if (token === this.generation) this.sending = false;
+    }
+  }
   pause(paused: boolean) {
     if (paused === this.paused) return;
     this.paused = paused;
+    this.queue = [];
     this.streams.forEach((s) =>
       s.getAudioTracks().forEach((t) => {
         t.enabled = !paused;
@@ -131,7 +153,8 @@ export class AudioCapture {
   stop() {
     this.running = false;
     ++this.generation;
-    this.busy = false;
+    this.queue = [];
+    this.sending = false;
     this.streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
     this.streams = [];
     if (this.node) {

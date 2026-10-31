@@ -33,17 +33,48 @@ export function useAppearance(appearance: Settings["appearance"] | undefined) {
   }, [appearance?.mode, appearance?.surfaceStrength, appearance?.reduceMotion]);
 }
 export function useReducedMotion() {
-  const [reduced, setReduced] = useState(
-    () =>
+  const [reduced, setReduced] = useState(() => {
+    const mediaMatches =
       typeof matchMedia === "function" &&
-      matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+      matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const datasetReduced =
+      typeof document !== "undefined" &&
+      document.documentElement.dataset.motion === "reduced";
+    return Boolean(mediaMatches || datasetReduced);
+  });
   useEffect(() => {
-    if (typeof matchMedia !== "function") return;
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
-    const change = () => setReduced(media.matches);
-    media.addEventListener("change", change);
-    return () => media.removeEventListener("change", change);
+    const update = () => {
+      const mediaMatches =
+        typeof matchMedia === "function" &&
+        matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const datasetReduced =
+        typeof document !== "undefined" &&
+        document.documentElement.dataset.motion === "reduced";
+      setReduced(Boolean(mediaMatches || datasetReduced));
+    };
+
+    let media: MediaQueryList | undefined;
+    if (typeof matchMedia === "function") {
+      media = matchMedia("(prefers-reduced-motion: reduce)");
+      media.addEventListener("change", update);
+    }
+
+    let observer: MutationObserver | undefined;
+    if (
+      typeof MutationObserver !== "undefined" &&
+      typeof document !== "undefined"
+    ) {
+      observer = new MutationObserver(update);
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-motion"],
+      });
+    }
+
+    return () => {
+      media?.removeEventListener("change", update);
+      observer?.disconnect();
+    };
   }, []);
   return reduced;
 }

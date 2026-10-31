@@ -1,12 +1,14 @@
 // Complete WAV files per REST request, never fragments of a MediaRecorder container.
 export function encodePcm16(samples: Float32Array): Uint8Array {
   const bytes = new Uint8Array(samples.length * 2);
-  const view = new DataView(bytes.buffer);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   samples.forEach((sample, index) => {
-    const value = Math.max(-1, Math.min(1, sample));
+    const clamped = Number.isFinite(sample)
+      ? Math.max(-1, Math.min(1, sample))
+      : 0;
     view.setInt16(
       index * 2,
-      Math.round(value * (value < 0 ? 32768 : 32767)),
+      Math.round(clamped * (clamped < 0 ? 32768 : 32767)),
       true,
     );
   });
@@ -17,7 +19,7 @@ export function encodeWav(
   sampleRate = 16000,
 ): Uint8Array {
   const bytes = new Uint8Array(44 + samples.length * 2);
-  const v = new DataView(bytes.buffer);
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const write = (offset: number, s: string) => {
     for (let i = 0; i < s.length; i++) v.setUint8(offset + i, s.charCodeAt(i));
   };
@@ -34,13 +36,14 @@ export function encodeWav(
   v.setUint16(34, 16, true);
   write(36, "data");
   v.setUint32(40, samples.length * 2, true);
-  samples.forEach((s, i) =>
+  samples.forEach((s, i) => {
+    const clamped = Number.isFinite(s) ? Math.max(-1, Math.min(1, s)) : 0;
     v.setInt16(
       44 + i * 2,
-      Math.round(Math.max(-1, Math.min(1, s)) * (s < 0 ? 32768 : 32767)),
+      Math.round(clamped * (clamped < 0 ? 32768 : 32767)),
       true,
-    ),
-  );
+    );
+  });
   return bytes;
 }
 export function validateWav(bytes: Uint8Array): boolean {

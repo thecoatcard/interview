@@ -11,13 +11,14 @@ import { isCodingRequest } from "../../shared/request-intent";
 import {
   cleanTranscriptText,
   deduplicateAndMergeSegments,
-  distillConversationTranscript,
 } from "./transcript-cleaner";
 export {
   cleanTranscriptText,
   deduplicateAndMergeSegments,
   distillConversationTranscript,
 } from "./transcript-cleaner";
+
+export const MAX_CONTEXT_CHARS = 24000; // ~6k tokens; leaves headroom for instructions
 
 export function normalizeTranscript(text: string): string {
   return cleanTranscriptText(text);
@@ -26,14 +27,20 @@ import { requestedProgrammingLanguage } from "../../shared/code-language";
 export { requestedProgrammingLanguage } from "../../shared/code-language";
 export function classifyQuestion(text: string): Answer["category"] {
   if (
-    /system design|design (?:a|an|the)|scalab|architecture|load balanc/i.test(
+    isCodingRequest(text) ||
+    /complexity|\b(?:algorithm|function|method|class|data structure|leetcode)\b/i.test(
+      text,
+    )
+  )
+    return "coding";
+  if (
+    /system design|design (?:a|an|the|[A-Z]\w+|systems?|microservices?|database|api|schema|cache|pipeline)\b|scalab|architecture|load balanc|\bdesign\b/i.test(
       text,
     )
   )
     return "system-design";
-  if (isCodingRequest(text) || /complexity/i.test(text)) return "coding";
   if (
-    /tell me about a time|conflict|achievement|challenge|strength|weakness|yourself/i.test(
+    /\b(?:tell (?:me|us) about (?:a time|yourself)|describe a (?:time|situation)|give (?:me |us )?an example of|conflict|achievement|accomplishment|challenge|strength|weakness|yourself|proudest|failure|leadership)\b|\bwhy (?:should we hire you|do you want to work here)\b/i.test(
       text,
     )
   )
@@ -63,7 +70,7 @@ export class QuestionDetector {
     if (
       !confirmedByModel &&
       (!/[?.!]$/.test(normalized) ||
-        !/^(?:what|why|how|can|could|would|do|does|is|are|tell|explain|describe|implement|write|design|compare|and|also|simplify|optimi[sz]e|elaborate|give|rewrite)\b/i.test(
+        !/^(?:what|why|how|can|could|would|should|will|shall|do|does|did|is|are|was|were|have|has|had|tell|explain|describe|implement|write|show|provide|create|build|solve|design|compare|and|also|simplify|optimi[sz]e|elaborate|give|rewrite|walk|refactor|convert|debug|please|let's|find|code)\b/i.test(
           normalized,
         ))
     )
@@ -161,5 +168,67 @@ export function buildContext(
       requestedProgrammingLanguage(question) ?? profile.programmingLanguage;
   if (["technical", "system-design", "general"].includes(category))
     context.jobDescription = profile.jobDescription.slice(0, 5000);
-  return JSON.stringify(context);
+
+  // Token budget enforcement: truncate fields on the context object so
+  // JSON.stringify(context) stays under MAX_CONTEXT_CHARS (~6k tokens)
+  // without corrupting JSON syntax or cutting inside string escapes.
+  let json = JSON.stringify(context);
+  if (json.length > MAX_CONTEXT_CHARS) {
+    let excess = json.length - MAX_CONTEXT_CHARS;
+    // 1. Trim conversation history first (largest variable field)
+    if (typeof context.conversation === "string" && context.conversation.length > 0) {
+      const cut = Math.min(excess, context.conversation.length);
+      context.conversation = context.conversation.slice(cut);
+      json = JSON.stringify(context);
+      excess = json.length - MAX_CONTEXT_CHARS;
+    }
+    // 2. Trim resume text if still over
+    if (excess > 0 && typeof context.resume === "string" && context.resume.length > 0) {
+      const cut = Math.min(excess, context.resume.length);
+      context.resume = context.resume.slice(0, context.resume.length - cut);
+      json = JSON.stringify(context);
+      excess = json.length - MAX_CONTEXT_CHARS;
+    }
+    // 3. Trim relevantEarlierSegments if still over
+    if (
+      excess > 0 &&
+      typeof context.currentConversation === "object" &&
+      context.currentConversation !== null
+    ) {
+      const curConv = context.currentConversation as {
+        relevantEarlierSegments?: unknown[];
+      };
+      if (
+        Array.isArray(curConv.relevantEarlierSegments) &&
+        curConv.relevantEarlierSegments.length > 0
+      ) {
+        curConv.relevantEarlierSegments = [];
+        json = JSON.stringify(context);
+        excess = json.length - MAX_CONTEXT_CHARS;
+      }
+    }
+    // 4. Trim other large string fields if still over
+    for (const field of [
+      "projects",
+      "customInstructions",
+      "professionalSummary",
+      "education",
+      "jobDescription",
+    ] as const) {
+      if (excess <= 0) break;
+      if (
+        typeof context[field] === "string" &&
+        (context[field] as string).length > 300
+      ) {
+        const str = context[field] as string;
+        const cut = Math.min(excess, str.length - 200);
+        if (cut > 0) {
+          context[field] = str.slice(0, str.length - cut);
+          json = JSON.stringify(context);
+          excess = json.length - MAX_CONTEXT_CHARS;
+        }
+      }
+    }
+  }
+  return json;
 }

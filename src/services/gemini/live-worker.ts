@@ -17,16 +17,23 @@ let session: Session | undefined;
 let setupComplete = false;
 let announced = false;
 let closed = false;
+let retryTimer: NodeJS.Timeout | undefined;
+
 const ready = () => {
   if (session && setupComplete && !announced) {
     announced = true;
     port.postMessage({ type: "ready" });
   }
 };
+
 port.on("message", (message) => {
   try {
     if (message.type === "close") {
       closed = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
       session?.close();
       return;
     }
@@ -105,6 +112,15 @@ function isTransientNetworkError(err: string): boolean {
   );
 }
 
+function scheduleRetry(delay: number) {
+  if (closed || retryTimer || setupComplete || connectAttempts >= MAX_ATTEMPTS)
+    return;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    connectSession();
+  }, delay);
+}
+
 function connectSession() {
   if (closed) return;
   connectAttempts++;
@@ -121,10 +137,14 @@ function connectSession() {
           }
           port.postMessage({ type: "message", message });
         },
-        onerror: (err: any) => {
+        onerror: (err: unknown) => {
+          const errObj = err as
+            | { message?: string; error?: { message?: string } }
+            | null
+            | undefined;
           const message =
-            err?.message ||
-            err?.error?.message ||
+            errObj?.message ||
+            errObj?.error?.message ||
             (typeof err === "string" ? err : "");
           lastError = message;
           if (
@@ -136,9 +156,13 @@ function connectSession() {
             port.postMessage({ type: "socketError", message });
           }
         },
-        onclose: (e: any) => {
+        onclose: (e: unknown) => {
+          const closeObj = e as
+            | { reason?: string; code?: number }
+            | null
+            | undefined;
           // Interpret known failure categories locally, without forwarding raw close reasons.
-          const rawReason = e?.reason || lastError || "";
+          const rawReason = closeObj?.reason || lastError || "";
           const reason = rawReason.toLowerCase();
           const category =
             /not found|not supported|not available|model.*unavailable|404/.test(
@@ -160,13 +184,13 @@ function connectSession() {
             connectAttempts < MAX_ATTEMPTS &&
             !closed
           ) {
-            setTimeout(connectSession, 800 * connectAttempts);
+            scheduleRetry(800 * connectAttempts);
             return;
           }
 
           port.postMessage({
             type: "close",
-            code: e?.code,
+            code: closeObj?.code,
             reason: rawReason,
             category,
           });
@@ -174,6 +198,10 @@ function connectSession() {
       },
     })
     .then((value) => {
+      if (closed) {
+        value.close();
+        return;
+      }
       session = value;
       ready();
     })
@@ -186,7 +214,7 @@ function connectSession() {
         connectAttempts < MAX_ATTEMPTS &&
         !closed
       ) {
-        setTimeout(connectSession, 800 * connectAttempts);
+        scheduleRetry(800 * connectAttempts);
         return;
       }
       port.postMessage({

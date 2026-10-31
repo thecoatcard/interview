@@ -1,0 +1,48 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:base"],
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 10,
+  "automerge": true,
+  "automerges": [
+    {
+      "matchUpdateTypes": ["patch", "minor"],
+      "matchPackagePatterns": ["*"]
+    }
+  ],
+  "packageRules": [
+    {
+      "matchPackageNames": ["electron", "electron-builder"],
+      "groupName": "electron toolchain",
+      "automerge": false,
+      "minor": {
+        "automerge": false
+      },
+      "major": {
+        "automerge": false
+      }
+    },
+    {
+      "matchPackageNames": ["vite", "esbuild", "typescript", "vite-bundle-analyzer"],
+      "groupName": "build toolchain",
+      "automerge": false,
+      "minor": {
+        "automerge": false
+      }
+    },
+    {
+      "matchPackageNames": ["@google/genai", "zod"],
+      "groupName": "AI provider SDKs",
+      "automerge": false
+    },
+    {
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "React",
+      "automerge": false
+    }
+  ],
+  "ignorePaths": ["node_modules/", "dist/", "release/"],
+  "timezone": "UTC",
+  "schedule": ["before 4am on the first day of the month"],
+  "labels": ["dependencies", "automerge"]
+}

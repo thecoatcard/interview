@@ -15,7 +15,7 @@ let connection;
 let finish;
 const done = new Promise(resolve => { finish = resolve; });
 try {
-  connection = await withLiveFallback(createSdkConnector(resolve("dist/main/live-worker.cjs")))("gemini-live-unavailable-fallback-fixture", process.env.GEMINI_API_KEY, { responseModalities: ["AUDIO"], inputAudioTranscription: {}, outputAudioTranscription: {}, systemInstruction: "You are a tutor. Tools are already available. When asked to display text, call show_content with the actual text immediately.", tools: [{ functionDeclarations: [{ name: "show_content", description: "Display a written response", parameters: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] } }] }] }, {
+  connection = await withLiveFallback(createSdkConnector(resolve("dist/main/live-worker.cjs")))("gemini-live-unavailable-fallback-fixture", process.env.GEMINI_API_KEY, { responseModalities: ["AUDIO"], inputAudioTranscription: {}, outputAudioTranscription: {}, systemInstruction: "You are an assistant. Tools are already available. When asked to display text, call show_content with the actual text immediately.", tools: [{ functionDeclarations: [{ name: "show_content", description: "Display a written response", parameters: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] } }] }] }, {
     message: message => {
       for (const part of message.serverContent?.modelTurn?.parts ?? []) if (part.inlineData?.data) report.audioBytes += part.inlineData.data.length;
       const status = message.serverContent?.interactionStatus ?? message.interactionStatus;

@@ -29,19 +29,29 @@ export const extractedResumeSchema = z.object({
     }),
 });
 export const normalizedResumeText = (text: string) =>
-  text.replace(/\s+/g, " ").trim();
+  text
+    .normalize("NFC")
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/[\u00A0\u200B\uFEFF]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 // A model's labels help retrieval; only a quote verified against the actual resume is personal evidence.
 export function verifiedResumeFacts(
   text: string,
   facts: z.infer<typeof resumeFactSchema>[],
 ) {
   const source = normalizedResumeText(text);
+  const sourceLower = source.toLowerCase();
   const seen = new Set<string>();
   return facts
     .filter((fact) => {
       const quote = normalizedResumeText(fact.sourceQuote);
-      if (!source.includes(quote) || seen.has(quote)) return false;
-      seen.add(quote);
+      if (quote.length < 2) return false;
+      const quoteLower = quote.toLowerCase();
+      if (!sourceLower.includes(quoteLower) || seen.has(quoteLower)) return false;
+      seen.add(quoteLower);
       return true;
     })
     .map((fact) => ({
@@ -68,6 +78,7 @@ export function resumeProfileFields(
   extracted: z.infer<typeof extractedResumeSchema>,
 ): Pick<Profile, (typeof resumeContentFields)[number]> {
   const source = normalizedResumeText(text);
+  const sourceLower = source.toLowerCase();
   const facts = verifiedResumeFacts(text, extracted.facts);
   const groups = (category: (typeof facts)[number]["category"]) => [
     ...new Set(
@@ -76,10 +87,21 @@ export function resumeProfileFields(
         .map((fact) => fact.sourceQuote),
     ),
   ];
-  const atomic = (value: string | null | undefined) =>
-    value && source.includes(normalizedResumeText(value))
-      ? normalizedResumeText(value)
-      : "";
+  const atomic = (value: string | null | undefined) => {
+    if (!value) return "";
+    const norm = normalizedResumeText(value);
+    if (!norm) return "";
+    const normLower = norm.toLowerCase();
+    // For short tokens (e.g. "C", "Go", "R", "SQL"), require word boundary match so it doesn't match inside a word
+    if (norm.length <= 3) {
+      const escaped = normLower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(`\\b${escaped}\\b`, "i");
+      if (!regex.test(source)) return "";
+    } else {
+      if (!sourceLower.includes(normLower)) return "";
+    }
+    return norm;
+  };
   const list = (values: string[]) =>
     values
       .map((value) => "• " + value)
@@ -92,8 +114,8 @@ export function resumeProfileFields(
         fact &&
         facts.some(
           (valid) =>
-            normalizedResumeText(valid.sourceQuote) ===
-            normalizedResumeText(fact.sourceQuote),
+            normalizedResumeText(valid.sourceQuote).toLowerCase() ===
+            normalizedResumeText(fact.sourceQuote).toLowerCase(),
         ),
     )
     .map((fact) => normalizedResumeText(fact.sourceQuote));

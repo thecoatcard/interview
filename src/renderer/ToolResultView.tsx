@@ -5,6 +5,15 @@ import { Icon } from "./ui";
 function label(value: string) {
   return value.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
 }
+
+function safeJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
 function Value({ value, depth = 0 }: { value: unknown; depth?: number }) {
   if (value === null || value === undefined)
     return <span className="muted">No data</span>;
@@ -24,7 +33,7 @@ function Value({ value, depth = 0 }: { value: unknown; depth?: number }) {
       );
     return <span className="tool-value">{text}</span>;
   }
-  if (depth > 5) return <pre>{JSON.stringify(value, null, 2)}</pre>;
+  if (depth > 5) return <pre>{safeJson(value)}</pre>;
   if (Array.isArray(value))
     return value.length ? (
       <ul className="tool-items">
@@ -60,6 +69,8 @@ export function ToolResultView({
   name: string;
   duration?: number;
 }) {
+  const warnings = result.warnings ?? [];
+  const sourceIds = result.sourceIds ?? [];
   return (
     <section
       className="card tool-output"
@@ -85,22 +96,22 @@ export function ToolResultView({
           capture a conversation or save prepared material, then try again.
         </p>
       )}
-      {result.warnings.map((w) => (
-        <p className="notice" key={w}>
+      {warnings.map((w, i) => (
+        <p className="notice" key={`${w}-${i}`}>
           {w}
         </p>
       ))}
-      {result.data !== null && (
+      {result.data !== null && result.data !== undefined && (
         <div className="tool-readable">
           <Value value={result.data} />
         </div>
       )}
-      {!!result.sourceIds.length && (
+      {!!sourceIds.length && (
         <details>
-          <summary>Source references · {result.sourceIds.length}</summary>
+          <summary>Source references · {sourceIds.length}</summary>
           <ul>
-            {result.sourceIds.map((id) => (
-              <li key={id}>
+            {sourceIds.map((id, i) => (
+              <li key={`${id}-${i}`}>
                 <code>{id}</code>
               </li>
             ))}
@@ -110,7 +121,7 @@ export function ToolResultView({
       <details className="tool-raw">
         <summary>Inspect raw result</summary>
         <pre className="tool-result">
-          {JSON.stringify(result.data, null, 2)}
+          {safeJson(result.data)}
         </pre>
       </details>
     </section>

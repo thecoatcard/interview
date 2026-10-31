@@ -207,6 +207,48 @@ describe("persistent Live service (mocked SDK transport)", () => {
       vi.useRealTimers();
     }
   });
+  it("debounces interim speech and finalizes when silence ensues without premature cutoffs", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      await f.live.start("gemini-3.8-live", "key", "session", f.received, 800);
+      const cb = f.callbacks();
+      cb.message({
+        serverContent: {
+          interimInputTranscription: { text: "How does binary search" },
+        },
+      } as never);
+      expect(f.received.transcript).toHaveBeenLastCalledWith(
+        expect.objectContaining({ final: false, text: "How does binary search" }),
+      );
+      // Advance by 600ms (less than 800ms debounce), another interim arrives
+      await vi.advanceTimersByTimeAsync(600);
+      expect(f.received.transcript).not.toHaveBeenCalledWith(
+        expect.objectContaining({ final: true }),
+      );
+      cb.message({
+        serverContent: {
+          interimInputTranscription: { text: "How does binary search work?" },
+        },
+      } as never);
+      // Advance by another 600ms: still speaking, not yet finalized
+      await vi.advanceTimersByTimeAsync(600);
+      expect(f.received.transcript).not.toHaveBeenCalledWith(
+        expect.objectContaining({ final: true }),
+      );
+      // Now full 800ms elapses without further input
+      await vi.advanceTimersByTimeAsync(800);
+      expect(f.received.transcript).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          final: true,
+          text: "How does binary search work?",
+        }),
+      );
+      f.live.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("switches to the fallback after disconnect without transferring a model-specific handle or replaying audio", async () => {
     vi.useFakeTimers();
     try {
@@ -287,6 +329,60 @@ describe("transcript normalization", () => {
     const m = new TranscriptNormalizer("s", other);
     m.input({ text: "Hi", finished: true });
     expect(other.mock.calls[0][0].speaker).toBeUndefined();
+  });
+  it("merges interim hypothesis cleanly with committed deltas without duplicate words", () => {
+    const emit = vi.fn();
+    const n = new TranscriptNormalizer("session", emit);
+    // Interim hypothesis
+    n.input({ text: "What is a cue" }, true);
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a cue", final: false }),
+    );
+    // Committed delta arrives
+    n.input({ text: "What is a" }, false);
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a", final: false }),
+    );
+    // Second committed delta arrives
+    n.input({ text: " queue?" }, false);
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a queue?", final: false }),
+    );
+    n.finish();
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a queue?", final: true }),
+    );
+  });
+  it("handles overlapping suffix-prefix chunks and suppresses duplicate speech chunks", () => {
+    const emit = vi.fn();
+    const n = new TranscriptNormalizer("session", emit);
+    n.input({ text: "What is a" });
+    // Overlapping chunk: "is a queue?"
+    n.input({ text: "is a queue?" });
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a queue?", final: false }),
+    );
+    // Re-transmitted duplicate chunk: "queue?"
+    n.input({ text: "queue?" });
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a queue?", final: false }),
+    );
+    n.finish();
+    expect(emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "What is a queue?", final: true }),
+    );
+  });
+  it("parses inline speaker tags from STT stream and strips them from segment text", () => {
+    const emit = vi.fn();
+    const n = new TranscriptNormalizer("session", emit);
+    n.input({ text: "[Speaker 2]: Tell me about yourself.", finished: true });
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Tell me about yourself.",
+        speaker: "Speaker 2",
+        final: true,
+      }),
+    );
   });
 });
 describe("automatic answer SDK integration", () => {

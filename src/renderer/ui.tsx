@@ -1,4 +1,4 @@
-import { useState, useRef, useId, type ReactNode } from "react";
+import { useState, useRef, useEffect, useId, type ReactNode } from "react";
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
@@ -62,9 +62,11 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8" />
       </>
     ),
-    "AI Tutor": (
+
+    monitor: (
       <>
-        <path d="m2 8 10-5 10 5-10 5-10-5ZM6 10v7c4 4 8 4 12 0v-7M22 8v9" />
+        <rect x="2" y="3" width="20" height="14" rx="2" />
+        <path d="M8 21h8M12 17v4" />
       </>
     ),
     refresh: <path d="M20 7V2l-3 3a9 9 0 1 0 3 12M20 2v5h-5" />,
@@ -157,6 +159,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     </svg>
   );
 }
+
 export function SwitchRow({
   label,
   description,
@@ -186,6 +189,7 @@ export function SwitchRow({
     </label>
   );
 }
+
 export function TabBar({
   id,
   label,
@@ -265,6 +269,12 @@ export function ConfirmButton({
   const [confirming, setConfirming] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (confirming) {
@@ -273,16 +283,21 @@ export function ConfirmButton({
       onConfirm();
     } else {
       setConfirming(true);
+      if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setConfirming(false), 3500);
     }
   };
+
+  const computedAriaLabel = confirming
+    ? confirmLabel
+    : ariaLabel || (typeof label === "string" ? label : undefined);
 
   return (
     <button
       type="button"
       className={`${className} ${confirming ? "confirming" : ""}`}
       onClick={handleClick}
-      aria-label={ariaLabel || (typeof label === "string" ? label : undefined)}
+      aria-label={computedAriaLabel}
     >
       {confirming ? (
         <span>{confirmLabel}</span>

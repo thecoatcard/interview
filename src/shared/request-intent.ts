@@ -17,7 +17,7 @@ export function requiresCodeOutput(question: string) {
     return false;
   if (isCodeDiagnostic(question)) return true;
   return (
-    /\b(?:give|write|show|provide|include|implement|generate|solve|rewrite|convert|return)\b|^\s*(?:two|three)[ -]?sum\b/i.test(
+    /\b(?:give|write|show|provide|include|implement|generate|solve|rewrite|convert|return)\b|^\s*(?:two|three)[ -]?sum\b|^\s*(?:please\s+)?code\b/i.test(
       question,
     ) ||
     /\bdo you have\b.{0,60}\bcode\b|\b(?:can|could|would) you\b.{0,60}\b(?:code|implement)\b/i.test(
@@ -27,8 +27,8 @@ export function requiresCodeOutput(question: string) {
 }
 export function extractLeetCodeId(text: string): string | undefined {
   return (
-    text.match(/\bleetcode\s*(?:problem\s*)?#?\s*(\d{1,5})\b/i)?.[1] ??
-    text.match(/\b(\d{1,5})\s+(?:(?:on|in|from)\s+)?leetcode\b/i)?.[1]
+    text.match(/\b(?:leetcode|lc)\s*(?:problem\s*)?#?\s*(\d{1,5})\b/i)?.[1] ??
+    text.match(/\b(\d{1,5})\s+(?:(?:on|in|from)\s+)?(?:leetcode|lc)\b/i)?.[1]
   );
 }
 export const isCodeDiagnostic = (text: string) =>

@@ -8,11 +8,9 @@ import {
   TEXT_FALLBACK_MODEL,
 } from "../src/shared/model-fallback";
 import type {
-  LiveCallbacks,
   LiveConnector,
   LiveConnection,
 } from "../src/services/gemini/live-transport";
-import { TutorSession } from "../src/services/tutor/session";
 import { GeminiError } from "../src/services/gemini/errors";
 const wire = (): LiveConnection => ({
   sendText: vi.fn(),
@@ -22,67 +20,6 @@ const wire = (): LiveConnection => ({
   sendToolResponse: vi.fn(),
 });
 describe("model fallback", () => {
-  it("keeps listening after an extended-thinking utterance and resets the tool budget only at IDLE", async () => {
-    let callback!: LiveCallbacks;
-    const connection = wire();
-    const tutor = new TutorSession({
-      connector: async (_m, _k, _c, cb) => {
-        callback = cb;
-        return connection;
-      },
-      key: () => "synthetic",
-      model: () => LIVE_FALLBACK_MODEL,
-      capture: vi.fn(),
-      publish: () => {},
-      audio: () => {},
-      code: vi.fn(),
-    });
-    await tutor.start("Study");
-    const send = (message: Partial<import("@google/genai").LiveServerMessage>) => callback.message(message as import("@google/genai").LiveServerMessage);
-    const call = (id: string) =>
-      send({
-        toolCall: {
-          functionCalls: [
-            {
-              id,
-              name: "show_content",
-              args: { title: "Lesson", markdown: "Text" },
-            },
-          ],
-        },
-      });
-    for (let i = 0; i < 8; i++) call(String(i));
-    await vi.waitFor(() =>
-      expect(connection.sendToolResponse).toHaveBeenCalledTimes(8),
-    );
-    send({
-      serverContent: {
-        turnComplete: true,
-        interactionStatus:
-          "IN_PROGRESS" as import("@google/genai").InteractionStatus,
-      },
-    });
-    call("over-budget");
-    await vi.waitFor(() =>
-      expect(connection.sendToolResponse).toHaveBeenCalledTimes(9),
-    );
-    expect(
-      tutor.state.activity.find((a) => a.id === "over-budget")?.status,
-    ).toBe("error");
-    send({
-      serverContent: {
-        turnComplete: true,
-        interactionStatus: "IDLE" as import("@google/genai").InteractionStatus,
-      },
-    });
-    call("next-turn");
-    await vi.waitFor(() =>
-      expect(
-        tutor.state.activity.find((a) => a.id === "next-turn")?.status,
-      ).toBe("success"),
-    );
-    tutor.stop();
-  });
   it("selects extended thinking with asynchronous tools and clears a different model's resumption token", async () => {
     const config = {
       tools: [
@@ -182,47 +119,5 @@ describe("model fallback", () => {
       withTextFallback("primary", new AbortController().signal, blocked),
     ).rejects.toThrow("Provider blocked");
     expect(blocked).toHaveBeenCalledOnce();
-  });
-  it("resumes a dropped Tutor connection before using a fallback and revokes control", async () => {
-    let callbacks!: LiveCallbacks;
-    const connect = vi.fn<LiveConnector>(async (_model, _key, _config, cb) => {
-      callbacks = cb;
-      return wire();
-    });
-    const stop = vi.fn();
-    const tutor = new TutorSession({
-      connector: connect,
-      key: () => "synthetic",
-      model: () => "gemini-3.8-live",
-      capture: vi.fn(),
-      publish: () => {},
-      audio: () => {},
-      code: vi.fn(),
-      computer: { declarations: [], execute: vi.fn(), stop },
-    });
-    await tutor.start("Study arrays");
-    tutor.text("Explain binary search");
-    callbacks.message({
-      sessionResumptionUpdate: {
-        resumable: true,
-        newHandle: "tutor-resume-handle",
-      },
-    } as import("@google/genai").LiveServerMessage);
-    callbacks.closed(new GeminiError("NETWORK", "Connection lost", true));
-    await vi.waitFor(() => expect(tutor.state.status).toBe("CONNECTED"));
-    expect(tutor.state.activeModel).toBe("gemini-3.8-live");
-    expect(tutor.state.messages[0].text).toBe("Explain binary search");
-    expect(String(connect.mock.calls[1][2].systemInstruction)).toContain(
-      "Explain binary search",
-    );
-    expect(connect.mock.calls[1][2].sessionResumption).toEqual({
-      handle: "tutor-resume-handle",
-    });
-    expect(stop.mock.calls.length).toBeGreaterThan(1);
-    expect(tutor.state.microphone).toBe(false);
-    expect(tutor.state.sharing).toBe(false);
-    tutor.stop();
-    expect(tutor.state.status).toBe("STOPPED");
-    expect(connect).toHaveBeenCalledTimes(2);
   });
 });

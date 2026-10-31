@@ -6,7 +6,9 @@ export function chatAnswer(
   text: string,
   grounding?: Answer["grounding"],
 ): Answer {
-  const blocks = [...text.matchAll(/^```([^\r\n`]*)\r?\n([\s\S]*?)^```\s*$/gm)];
+  const blocks = [
+    ...text.matchAll(/^[ \t]*```([^\r\n`]*)\r?\n([\s\S]*?)^[ \t]*```\s*$/gm),
+  ];
   const block = blocks.length === 1 ? blocks[0] : undefined;
   return {
     question: question.slice(0, 6000),
@@ -16,7 +18,7 @@ export function chatAnswer(
       : text,
     code: block?.[2].trimEnd() ?? null,
     codeExplanation: block
-      ? text.slice(block.index! + block[0].length).trim()
+      ? text.slice(block.index! + block[0].length).trim() || undefined
       : undefined,
     language:
       (block && detectedCodeLanguage(block[2])) || block?.[1].trim() || null,

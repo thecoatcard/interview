@@ -32,11 +32,6 @@ import { readResume } from "../services/interview/resume-file";
 import { allowCapturePermission } from "./capture-permissions";
 import { getPrimaryDisplaySource } from "./display-source";
 import { createSdkConnector } from "../services/gemini/live-transport";
-import { GeminiTextService } from "../services/gemini/rest";
-import { TutorSession } from "../services/tutor/session";
-import { TutorFallbackPlanner } from "../services/tutor/planner";
-import { ComputerBroker, computerDeclarations } from "./computer/broker";
-import { NativeDesktop } from "./computer/native-client";
 import { type AppState, type Command, type Result } from "../shared/contracts";
 
 loadEnv({ quiet: true });
@@ -55,20 +50,14 @@ if (process.platform === "win32") {
 // Scoped content protection is applied only to the floating stealth window in createWindow.
 let mainWindow: BrowserWindow | null = null;
 let floating: BrowserWindow | null = null;
-let tutorCodeWindow: BrowserWindow | null = null;
-let popupCodeId = "";
-let popupOpening = false;
-let popupWanted = false;
-let computer: ComputerBroker;
 let controller: Controller;
-let tutor: TutorSession;
 let store: LocalStore;
 let savedKey = "";
 let sourceId = "";
 let quitting = false;
 let appTray: Tray | null = null;
 const windows = () =>
-  [mainWindow, floating, tutorCodeWindow].filter(
+  [mainWindow, floating].filter(
     (w): w is BrowserWindow => !!w && !w.isDestroyed(),
   );
 const sentHistory = new WeakMap<BrowserWindow, AppState["floatingHistory"]>();
@@ -146,6 +135,9 @@ async function createWindow(isFloat = false) {
     minWidth: isFloat ? 380 : 800,
     minHeight: isFloat ? 320 : 600,
     frame: false,
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : undefined,
+    trafficLightPosition:
+      process.platform === "darwin" ? { x: 14, y: 14 } : undefined,
     backgroundColor: "#101216",
     show: false,
     title: "Interview Copilot",
@@ -199,16 +191,11 @@ async function createWindow(isFloat = false) {
       controller.setFloatingVisible(false);
     } else {
       mainWindow = null;
-      tutor?.stop();
-      computer?.dispose();
-      tutorCodeWindow?.destroy();
     }
   });
   w.webContents.on("render-process-gone", () => {
     if (!isFloat) {
       controller.stop();
-      tutor?.stop();
-      computer?.stop();
     }
   });
   w.once("ready-to-show", () => w.show());
@@ -225,55 +212,6 @@ async function showMain() {
   if (mainWindow?.isMinimized()) mainWindow.restore();
   mainWindow?.show();
   mainWindow?.focus();
-}
-async function showTutorCode() {
-  popupWanted = true;
-  if (popupOpening) return;
-  popupOpening = true;
-  try {
-    if (!tutorCodeWindow || tutorCodeWindow.isDestroyed()) {
-      const window = new BrowserWindow({
-        width: 720,
-        height: 680,
-        minWidth: 400,
-        minHeight: 300,
-        frame: false,
-        show: false,
-        alwaysOnTop: true,
-        title: "Tutor code",
-        backgroundColor: "#101216",
-        webPreferences: {
-          preload: join(__dirname, "../preload/index.cjs"),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-          webSecurity: true,
-        },
-      });
-      tutorCodeWindow = window;
-      applyAppearance(window, controller.state.settings, true);
-      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-      window.webContents.on("will-navigate", (event) => event.preventDefault());
-      window.on("close", (event) => {
-        if (!quitting && mainWindow && !mainWindow.isDestroyed()) {
-          event.preventDefault();
-          window.hide();
-        }
-      });
-      window.on("closed", () => {
-        tutorCodeWindow = null;
-      });
-      if (dev) await window.loadURL("http://127.0.0.1:5173/#tutor-code");
-      else
-        await window.loadFile(join(__dirname, "../renderer/index.html"), {
-          hash: "tutor-code",
-        });
-    }
-    if (popupWanted && !tutorCodeWindow.isDestroyed())
-      tutorCodeWindow.showInactive();
-  } finally {
-    popupOpening = false;
-  }
 }
 async function showFloat() {
   if (!floating) await createWindow(true);
@@ -360,12 +298,6 @@ function updateTrayAndTaskbar() {
 function shortcuts() {
   globalShortcut.unregisterAll();
   const failures: string[] = [];
-  try {
-    if (!globalShortcut.register("Control+Alt+Escape", () => computer?.stop()))
-      failures.push("Control+Alt+Escape");
-  } catch {
-    failures.push("Control+Alt+Escape");
-  }
   const callbacks = {
     toggle: () => {
       if (floating?.isVisible()) floating.hide();
@@ -420,128 +352,7 @@ async function nativeCommand(
   sender: Electron.WebContents,
 ): Promise<unknown> {
   switch (command.type) {
-    case "computerWindows":
-      return computer.refresh();
-    case "computerSelect":
-      await computer.select(z.string().regex(/^\d+$/).parse(command.value));
-      tutor.computerStatus();
-      return;
-    case "computerEnable":
-      computer.enable(z.boolean().parse(command.value));
-      tutor.computerStatus();
-      return;
-    case "computerStop":
-      computer.stop();
-      tutor.computerStatus();
-      return;
-    case "computerApproval": {
-      const value = z
-        .object({ id: z.string().uuid(), approved: z.boolean() })
-        .strict()
-        .parse(command.value);
-      computer.approve(value.id, value.approved);
-      return;
-    }
-    case "tutorStart": {
-      if (controller.state.sessionId)
-        throw new Error("Tutor requires stopping interview capture first.");
-      const value = z
-        .object({ goal: z.string().max(2000) })
-        .strict()
-        .parse(command.value);
-      await tutor.start(value.goal);
-      return tutor.state.status === "CONNECTED";
-    }
-    case "tutorStop":
-      tutor.stop();
-      return;
-    case "tutorText":
-      tutor.text(z.string().trim().min(1).max(10000).parse(command.value));
-      return;
-    case "tutorAudio":
-      return tutor.audio(
-        z
-          .string()
-          .min(1)
-          .max(50000)
-          .regex(/^[A-Za-z0-9+/]*={0,2}$/)
-          .parse(command.value),
-      );
-    case "tutorMic":
-      tutor.microphone(z.boolean().parse(command.value));
-      return;
-    case "tutorSources":
-      return (
-        await desktopCapturer.getSources({
-          types: ["screen", "window"],
-          thumbnailSize: { width: 0, height: 0 },
-        })
-      )
-        .filter(
-          (s) =>
-            !windows().some(
-              (w) =>
-                s.id === `window:${w.getMediaSourceId().split(":")[1]}:0` ||
-                s.id === w.getMediaSourceId(),
-            ),
-        )
-        .map((s) => ({ id: s.id, name: s.name }));
-    case "tutorShare": {
-      if (command.value === null) {
-        tutor.stopSharing();
-        computer.enable(false);
-        tutor.computerStatus();
-        return;
-      }
-      const sourceId = z.string().min(1).max(200).parse(command.value);
-      await tutor.share(sourceId);
-      try {
-        await computer.autoSelect(tutor.state.sourceName);
-        computer.enable(true);
-      } catch {
-        computer.enable(true);
-      }
-      tutor.computerStatus();
-      return;
-    }
-    case "tutorFolder": {
-      const choice = await dialog.showOpenDialog({
-        title:
-          "Choose the folder where the tutor may create/read notes and code files",
-        properties: ["openDirectory", "createDirectory"],
-      });
-      if (!choice.canceled && choice.filePaths[0])
-        await tutor.folder(choice.filePaths[0]);
-      return tutor.state.folder;
-    }
-    case "tutorSave": {
-      const value = z
-        .object({ path: z.string().max(240), content: z.string().max(100000) })
-        .strict()
-        .parse(command.value);
-      return tutor.save(value.path, value.content);
-    }
-    case "tutorClear":
-      tutor.clear();
-      popupWanted = false;
-      tutorCodeWindow?.hide();
-      popupCodeId = "";
-      return;
-    case "tutorCodePopup":
-      if (z.boolean().parse(command.value)) await showTutorCode();
-      else {
-        popupWanted = false;
-        tutorCodeWindow?.hide();
-      }
-      return;
     case "start":
-      if (
-        tutor.state.status === "CONNECTED" ||
-        tutor.state.status === "CONNECTING"
-      )
-        throw new Error(
-          "Tutor must be stopped before starting interview capture.",
-        );
       return controller.command(command);
     case "importKey": {
       if (!secureStorage())
@@ -580,6 +391,52 @@ async function nativeCommand(
       controller.state.error = null;
       controller.emit();
       return "Key saved using OS encryption. The source file can now be deleted.";
+    }
+    case "saveKey": {
+      const raw =
+        typeof command.value === "object" &&
+        command.value !== null &&
+        "key" in command.value
+          ? String((command.value as { key: unknown }).key)
+          : "";
+      const trimmed = raw.trim();
+      const key = (
+        trimmed.match(/^\s*GEMINI_API_KEY\s*=\s*["']?([^\s"']+)/m)?.[1] ??
+        trimmed
+      )
+        .replace(/^["']|["']$/g, "")
+        .replace(/[\r\n\t]/g, "")
+        .trim();
+      if (!key || key.length < 10)
+        throw new Error(
+          "API key cannot be empty. Please enter a valid Gemini API key.",
+        );
+      let saved = false;
+      if (secureStorage()) {
+        try {
+          store.set(
+            "encryptedKey",
+            safeStorage.encryptString(key).toString("base64"),
+          );
+          saved = true;
+        } catch (encErr) {
+          console.warn(
+            "safeStorage encryption failed, using fallback storage:",
+            encErr,
+          );
+        }
+      }
+      if (!saved) {
+        store.set("encryptedKey", Buffer.from(key, "utf8").toString("base64"));
+      }
+      savedKey = key;
+      controller.state.hasKey = true;
+      controller.state.keySource = process.env.GEMINI_API_KEY
+        ? "environment"
+        : "encrypted";
+      controller.state.error = null;
+      controller.emit();
+      return "API key saved successfully.";
     }
     case "removeKey":
       store.remove("encryptedKey");
@@ -721,8 +578,20 @@ async function boot() {
   );
   const encrypted = store.get<string>("encryptedKey");
   try {
-    if (encrypted && secureStorage())
-      savedKey = safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+    if (encrypted) {
+      if (secureStorage()) {
+        try {
+          savedKey = safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+        } catch {
+          const plain = Buffer.from(encrypted, "base64").toString("utf8");
+          if (/^[A-Za-z0-9_\-]{20,200}$/.test(plain)) savedKey = plain;
+        }
+      } else {
+        const plain = Buffer.from(encrypted, "base64").toString("utf8");
+        if (/^[A-Za-z0-9_\-]{20,200}$/.test(plain)) savedKey = plain;
+      }
+    }
+
   } catch {
     savedKey = "";
   }
@@ -733,7 +602,7 @@ async function boot() {
   const electronFetch: typeof fetch = async (input, init) => {
     try {
       if (typeof net !== "undefined" && typeof net.fetch === "function") {
-        return (await net.fetch(input as any, init as any)) as any;
+        return await (net.fetch as typeof fetch)(input, init);
       }
     } catch (err) {
       console.warn("net.fetch failed, falling back to global fetch:", err);
@@ -765,117 +634,6 @@ async function boot() {
         )
       : join(__dirname, "code-worker.cjs"),
   );
-  computer = new ComputerBroker(
-    new NativeDesktop(
-      app.isPackaged
-        ? join(
-            process.resourcesPath,
-            "app.asar.unpacked/dist/main/windows-helper.ps1",
-          )
-        : join(__dirname, "windows-helper.ps1"),
-    ),
-    (state) => {
-      if (tutor) {
-        tutor.state.computer = { ...state };
-        controller.state.tutor = tutor.state;
-        controller.emit();
-      }
-    },
-    (data) => tutor?.computerFrame(data),
-    async (id) => {
-      const sources = await desktopCapturer.getSources({
-        types: ["screen", "window"],
-        thumbnailSize: { width: 1280, height: 720 },
-      });
-      const source =
-        sources.find((source) => source.id.split(":")[1] === id) ??
-        sources.find((s) => s.id.startsWith("screen:")) ??
-        sources[0];
-      if (!source || source.thumbnail.isEmpty())
-        throw new Error("Computer target screenshot is unavailable.");
-      return source.thumbnail.toJPEG(65).toString("base64");
-    },
-  );
-  tutor = new TutorSession({
-    computer: {
-      declarations: computerDeclarations,
-      execute: (name, args, signal) => computer.execute(name, args, signal),
-      stop: () => computer.stop(),
-      context: () => ({
-        enabled: computer.state.enabled,
-        target: computer.state.windowName,
-      }),
-    },
-    connector: createSdkConnector(
-      app.isPackaged
-        ? join(
-            process.resourcesPath,
-            "app.asar.unpacked/dist/main/live-worker.cjs",
-          )
-        : join(__dirname, "live-worker.cjs"),
-    ),
-    key: () => sanitizeKey(process.env.GEMINI_API_KEY || savedKey),
-    model: () => controller.state.settings.liveModel,
-    textModel: () => controller.state.settings.textModel,
-    planner: new TutorFallbackPlanner(
-      new GeminiTextService(
-        () => sanitizeKey(process.env.GEMINI_API_KEY || savedKey),
-        electronFetch,
-      ),
-    ),
-    publish: (state) => {
-      controller.state.tutor = state;
-      controller.emit();
-      const message = state.messages.findLast((message) => message.code);
-      if (message && message.id !== popupCodeId) {
-        popupCodeId = message.id;
-        if (state.sharing) void showTutorCode().catch(() => {});
-      }
-    },
-    audio: (audio) => {
-      if (mainWindow && !mainWindow.isDestroyed())
-        mainWindow.webContents.send("copilot:tutor-audio", audio);
-    },
-    capture: async (id) => {
-      let sources = await desktopCapturer.getSources({
-        types: ["screen", "window"],
-        thumbnailSize: { width: 1280, height: 720 },
-      });
-      let source =
-        sources.find((s) => s.id === id) ??
-        (id.startsWith("screen:")
-          ? sources.find((s) => s.id.startsWith("screen:"))
-          : undefined);
-      if (!source || source.thumbnail.isEmpty()) {
-        sources = await desktopCapturer.getSources({
-          types: ["screen", "window"],
-          thumbnailSize: { width: 960, height: 540 },
-        });
-        source =
-          sources.find((s) => s.id === id) ??
-          (id.startsWith("screen:")
-            ? sources.find((s) => s.id.startsWith("screen:"))
-            : undefined);
-      }
-      if (
-        !source ||
-        source.thumbnail.isEmpty() ||
-        windows().some((w) => w.getMediaSourceId() === id)
-      )
-        throw new Error("Tutor screen is unavailable.");
-      return {
-        data: source.thumbnail.toJPEG(65).toString("base64"),
-        name: source.name,
-      };
-    },
-    code: (mode, input, signal) => {
-      if (!controller.state.settings.codeExecutionEnabled && mode === "tests")
-        throw new Error("Tutor code execution is disabled in Settings.");
-      return controller.codeTools.run(mode, input, signal);
-    },
-  });
-  controller.state.tutor = tutor.state;
-  tutor.state.computer = { ...computer.state };
   session.defaultSession.setPermissionRequestHandler(
     (contents, permission, callback, details) =>
       callback(
@@ -886,10 +644,8 @@ async function boot() {
               contents === floating?.webContents) &&
             details.isMainFrame &&
             trusted(contents.id, details.requestingUrl),
-          capture: tutor.state.microphone
-            ? "STARTING"
-            : controller.state.capture,
-          hasSession: tutor.state.microphone || !!controller.state.sessionId,
+          capture: controller.state.capture,
+          hasSession: !!controller.state.sessionId,
           permission,
           mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
         }),
@@ -904,8 +660,7 @@ async function boot() {
             contents === floating?.webContents) &&
           details.isMainFrame &&
           trusted(contents.id, details.requestingUrl ?? contents.getURL()),
-        capture: tutor.state.microphone ? "STARTING" : controller.state.capture,
-        hasSession: tutor.state.microphone || !!controller.state.sessionId,
+        capture: controller.state.capture, hasSession: !!controller.state.sessionId,
         permission,
         mediaType: details.mediaType,
       }),
@@ -970,9 +725,10 @@ async function boot() {
     } catch (error) {
       // Display only controlled application messages; never echo provider response bodies or credentials.
       const nativeMessages = [
-        "Computer",
+        "API key",
+        "Key",
+        "Invalid",
         "Desktop:",
-        "Choose a computer",
         "This action",
         "Open and select",
         "Operating system",
@@ -988,10 +744,7 @@ async function boot() {
         "Invalid DOCX",
         "DOCX document",
         "Gemini Live",
-        "Tutor",
-        "Choose a tutor",
         "Use a relative",
-        "Invalid tutor",
         "Linked paths",
         "Working folder",
         "File must",
@@ -1014,8 +767,51 @@ async function boot() {
     ),
   );
   shortcuts();
+  if (process.platform === "darwin") {
+    const template: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: app.name,
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      {
+        label: "Edit",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+      {
+        label: "Window",
+        submenu: [
+          { role: "minimize" },
+          { role: "zoom" },
+          { role: "close" },
+        ],
+      },
+    ];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  }
   app.on("activate", () => {
-    void showMain();
+    if (BrowserWindow.getAllWindows().length === 0) {
+      void createWindow();
+    } else {
+      void showMain();
+    }
   });
 }
 app.on("before-quit", () => {
@@ -1023,16 +819,16 @@ app.on("before-quit", () => {
   appTray?.destroy();
   appTray = null;
   controller?.stop();
-  tutor?.stop();
-  computer?.dispose();
-  tutorCodeWindow?.destroy();
 });
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   store?.close();
 });
 app.on("window-all-closed", () => {
-  if (!controller?.state?.settings?.systemTray) {
+  if (
+    process.platform !== "darwin" &&
+    !controller?.state?.settings?.systemTray
+  ) {
     app.quit();
   }
 });

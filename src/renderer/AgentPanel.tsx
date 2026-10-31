@@ -248,7 +248,7 @@ export function AgentPanel({ state, send }: { state: AppState; send: Send }) {
           <section className="tool-library" aria-label="Available tools">
             {toolCatalog.map((item) => {
               const reason = toolUnavailable(item.name, state);
-              const trace = agent.trace.findLast((t) => t.name === item.name);
+              const trace = agent.trace?.findLast((t) => t.name === item.name);
               return (
                 <article className="card tool-tile" key={item.name}>
                   <div className="section-heading">
@@ -444,7 +444,7 @@ export function AgentPanel({ state, send }: { state: AppState; send: Send }) {
                 Propose tentative note
               </button>
             </form>
-            {agent.notes.map((n) => (
+            {(agent.notes ?? []).map((n) => (
               <article key={n.id} className="agent-note">
                 <span className="pill">
                   {n.category} · {n.source} ·{" "}
@@ -915,7 +915,7 @@ export function AgentPanel({ state, send }: { state: AppState; send: Send }) {
             >
               Save selected material
             </button>
-            {agent.materials.map((m) => (
+            {(agent.materials ?? []).map((m) => (
               <article key={m.id} className="agent-note">
                 <strong>{m.name}</strong> · {m.collection}
                 <p>{m.text.slice(0, 200)}</p>
@@ -951,17 +951,17 @@ export function AgentPanel({ state, send }: { state: AppState; send: Send }) {
               Names, status and timing only; diagnostic logs exclude document
               text and credentials.
             </p>
-            {!agent.trace.length && (
+            {!(agent.trace ?? []).length && (
               <p className="tool-empty">
                 No tools have run in this session. Run a utility or capture a
                 live question to see actual activity here.
               </p>
             )}
-            {agent.trace
+            {(agent.trace ?? [])
               .slice()
               .reverse()
-              .map((t) => (
-                <p key={t.id} className="tool-activity" data-status={t.status}>
+              .map((t, i) => (
+                <p key={t.id ?? `${t.name}-${t.timestamp}-${i}`} className="tool-activity" data-status={t.status}>
                   <Icon
                     name={t.status === "success" ? "check" : "Agent tools"}
                     size={16}

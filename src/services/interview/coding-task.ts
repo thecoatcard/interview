@@ -144,7 +144,7 @@ export function compilerContract(text: string) {
     !signature ||
     !driver ||
     signature[1] !== driver[2] ||
-    !/\.java\b|__Driver__\.java|\bString\[\]/.test(text)
+    !/\.java\b|__Driver__|\bSolution\b|\bString\[\]/i.test(text)
   )
     return undefined;
   return {
@@ -166,7 +166,7 @@ export function compilerContractIssue(text: string, code: string | null) {
   if (!contract) return undefined;
   const declaration = code?.match(
     new RegExp(
-      "\\bpublic\\s+" +
+      "\\b(?:public\\s+)?(?:static\\s+)?" +
         contract.returnType.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
         "\\s+" +
         contract.method +

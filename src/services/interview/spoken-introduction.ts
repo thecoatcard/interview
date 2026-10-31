@@ -55,19 +55,21 @@ export function spokenIntroduction(
     )
       return;
     if (
-      /^(?:I (?:built|developed|contributed|implemented|worked|have)|My (?:work|technical skills))/i.test(
+      /^(?:I (?:built|developed|contributed|implemented|worked|have|led|managed|designed|created|engineered|architected|delivered|optimized)|My (?:work|technical skills|experience|background))/i.test(
         value,
       )
     )
       return value;
     if (
-      /^(?:Contributed|Developed|Built|Implemented|Worked|Designed|Reduced)\b/i.test(
+      /^(?:Contributed|Developed|Built|Implemented|Worked|Designed|Reduced|Led|Managed|Engineered|Architected|Created|Spearheaded|Delivered|Maintained|Optimized|Automated|Founded|Integrated|Resolved|Deployed)\b/i.test(
         value,
       )
     )
       return "I " + value[0].toLowerCase() + value.slice(1);
     if (/^Hands-on experience\b/i.test(value))
       return "I have " + value[0].toLowerCase() + value.slice(1);
+    if (/^Experienced in\b/i.test(value))
+      return "I have experience in" + value.slice(14);
     if (
       !role &&
       /^(?:Backend|Frontend|Full[- ]stack|Software|Java|Senior|Junior) (?:Developer|Engineer)\b/i.test(
@@ -83,9 +85,10 @@ export function spokenIntroduction(
   );
   for (const item of candidates) {
     const source = item.text
-      .replace(/^[\s\S]*?PROFESSIONAL SUMMARY\s*/i, "")
+      .replace(/^[\s\S]*?(?:PROFESSIONAL\s+)?SUMMARY\s*/i, "")
+      .replace(/^[\s\S]*?(?:ABOUT\s+ME|PROFILE)\s*/i, "")
       .split(
-        /\b(?:TECHNICAL SKILLS|WORK EXPERIENCE|EDUCATION|CERTIFICATIONS)\b/,
+        /\b(?:TECHNICAL\s+SKILLS|SKILLS|WORK\s+EXPERIENCE|EXPERIENCE|EMPLOYMENT|EDUCATION|CERTIFICATIONS)\b/i,
       )[0];
     for (const sentence of source.split(/(?<=[.!?])\s+|\n/)) {
       const body = spoken(sentence);

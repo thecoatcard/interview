@@ -7,9 +7,11 @@ export function applyAppearance(
   settings: Settings,
   floating: boolean,
 ) {
+  if (!window || window.isDestroyed()) return;
+  const build = parseInt(release().split(".")[2] ?? "0", 10);
   const nativeGlass =
     process.platform === "win32" &&
-    Number(release().split(".")[2]) >= 22621 &&
+    build >= 22621 &&
     settings.appearance.mode === "glass" &&
     !nativeTheme.prefersReducedTransparency &&
     !nativeTheme.shouldUseHighContrastColors;
@@ -20,6 +22,10 @@ export function applyAppearance(
       );
     window.setBackgroundColor(nativeGlass ? "#00000000" : "#0b1018");
   } catch {
-    window.setBackgroundColor("#0b1018");
+    try {
+      if (!window.isDestroyed()) window.setBackgroundColor("#0b1018");
+    } catch {
+      // Ignore background color error on closing window
+    }
   }
 }

@@ -47,6 +47,7 @@ export const officialDomains = [
   "nodejs.org",
   "go.dev",
   "docs.github.com",
+  "rabbitmq.com",
   "www.rabbitmq.com",
   "apache.org",
   "kafka.apache.org",

@@ -56,7 +56,7 @@ export function cleanTranscriptText(
   options: CleanOptions = DEFAULT_OPTIONS,
 ): string {
   if (!text) return "";
-  let result = text;
+  let result = text.normalize("NFC");
 
   // 1. Strip sound tags
   if (options.stripTags ?? true) {
