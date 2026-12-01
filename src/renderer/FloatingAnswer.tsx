@@ -61,6 +61,7 @@ const TurnCard = memo(function TurnCard({
   defaultLanguage,
   onCopy,
   onLanguage,
+  onRetry,
 }: {
   turn: FloatingTurn;
   pendingPreview?: string;
@@ -68,6 +69,7 @@ const TurnCard = memo(function TurnCard({
   defaultLanguage: string;
   onCopy: (text: string) => Promise<unknown>;
   onLanguage: (language: string, id?: string) => Promise<unknown>;
+  onRetry?: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const answer = turn.answer;
@@ -165,9 +167,20 @@ const TurnCard = memo(function TurnCard({
             ) : turn.status === "cancelled" ? (
               "Response cancelled. Your question is kept here."
             ) : (
-              turn.error ||
-              "The response could not be prepared. Ask again to retry."
+              turn.error || "The response could not be prepared."
             )}
+            {turn.status === "failed" &&
+              onRetry &&
+              (turn.source === "interview" || turn.source === "chat") && (
+                <button
+                  type="button"
+                  className="float-retry"
+                  onClick={() => onRetry(turn.id)}
+                >
+                  <Icon name="refresh" size={13} />
+                  <span>Retry</span>
+                </button>
+              )}
           </p>
         )}
       </section>
@@ -234,6 +247,7 @@ export function FloatingAnswer({
   onCopy,
   onChat,
   onLanguage,
+  onRetry,
   onCancel,
   onClear,
   defaultLanguage,
@@ -249,6 +263,7 @@ export function FloatingAnswer({
   onCopy: (text: string) => Promise<unknown>;
   onChat: (text: string) => Promise<boolean>;
   onLanguage: (language: string, id?: string) => Promise<unknown>;
+  onRetry?: (id: string) => void;
   onCancel: () => void;
   onClear: () => Promise<unknown>;
   defaultLanguage: string;
@@ -350,6 +365,7 @@ export function FloatingAnswer({
                 defaultLanguage={defaultLanguage}
                 onCopy={onCopy}
                 onLanguage={onLanguage}
+                onRetry={onRetry}
                 pendingPreview={
                   i === turns.length - 1 && turn.status === "pending"
                     ? preview
@@ -401,7 +417,7 @@ export function FloatingAnswer({
         className="float-chat"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!message.trim() || busy) return;
+          if (!message.trim() || chatBusy) return;
           const sent = message.trim();
           setMessage("");
           void onChat(sent)
@@ -446,7 +462,7 @@ export function FloatingAnswer({
             <button
               type="submit"
               className="primary float-send-btn"
-              disabled={busy || !message.trim()}
+              disabled={!message.trim()}
             >
               <Icon name="send" size={15} />
               <span>Send</span>

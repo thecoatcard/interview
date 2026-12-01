@@ -77,6 +77,8 @@ export const settingsSchema = z.object({
   retainHistory: z.boolean().default(false),
   agentEnabled: z.boolean().default(true),
   researchEnabled: z.boolean().default(false),
+  // Pre-generates answers to common questions. Off: it costs several gateway calls per profile change.
+  prepareAnswers: z.boolean().default(false),
   codeExecutionEnabled: z.boolean().default(true),
   responseMode: z.enum(["fast", "thorough"]).default("fast"),
   alwaysOnTop: z.boolean().default(true),
@@ -203,10 +205,53 @@ export type SessionRecord = {
   notes?: string;
   tags?: string[];
 };
+export type GatewaySessionStatus = {
+  loggedIn: boolean;
+  gatewayUrl: string;
+  email: string | null;
+  role: string | null;
+  plan: string | null;
+  installationId: string | null;
+  secureStorageAvailable: boolean;
+};
+export type GatewayUsageBucket = {
+  event_count: number;
+  counters: Record<string, number>;
+};
+export type GatewayUsageSummary = {
+  from: string;
+  to: string;
+  observed: GatewayUsageBucket;
+  estimated: GatewayUsageBucket;
+  missing: { event_count: number };
+};
+export type GatewayUsageEvent = {
+  event_id: string;
+  request_id: string;
+  operation: string;
+  status: string;
+  occurred_at: string;
+  latency_ms: number | null;
+  retries: number;
+  usage:
+    | ({
+        source?: string;
+        input_tokens?: number;
+        output_tokens?: number;
+        total_tokens?: number;
+        [key: string]: unknown;
+      })
+    | null;
+};
+export type GatewayUsageEventsResponse = {
+  events: GatewayUsageEvent[];
+  next_cursor: string | null;
+};
 export type AppState = {
   activeLiveModel?: string;
   modelNotice?: string;
   agent?: AgentSnapshot;
+  gatewaySession?: GatewaySessionStatus;
   profile: Profile;
   settings: Settings;
   hasKey: boolean;
@@ -236,7 +281,6 @@ export type AppState = {
   diagnostics: { event: string; timestamp: number; durationMs?: number }[];
 };
 export type Command =
-  | { type: "importKey" }
   | { type: "dismissError" }
   | { type: "appearance"; value: z.input<typeof appearanceSchema> }
   | { type: "agentTool"; value: { name: string; args: unknown } }
@@ -253,11 +297,6 @@ export type Command =
   | { type: "deleteMaterial"; value: string }
   | { type: "profile"; value: Profile }
   | { type: "settings"; value: Settings }
-  | {
-      type: "saveKey";
-      value: { key: string };
-    }
-  | { type: "removeKey" }
   | { type: "health" }
   | { type: "liveHealth" }
   | { type: "answer"; value: z.infer<typeof answerRequestSchema> }
@@ -286,16 +325,40 @@ export type Command =
   | { type: "extractResume"; value: string }
   | { type: "codeLanguage"; value: string; entryId?: string }
   | { type: "clearFloatingHistory" }
+  | { type: "retryTurn"; value: string }
   | { type: "resetProfile" }
   | { type: "window"; value: "minimize" | "close" | "compact" }
   | { type: "copy"; value: string };
 export type Result<T = unknown> =
   { ok: true; value: T } | { ok: false; error: string };
+export type GatewayBridge = {
+  requestOtp: (input: {
+    gatewayUrl: string;
+    email: string;
+  }) => Promise<Result<{ message?: string }>>;
+  verifyOtp: (input: {
+    gatewayUrl: string;
+    email: string;
+    otp: string;
+    referralCode?: string;
+  }) => Promise<Result<GatewaySessionStatus>>;
+  logout: () => Promise<Result<GatewaySessionStatus>>;
+  sessionStatus: () => Promise<Result<GatewaySessionStatus>>;
+  usageSummary: (input?: {
+    from?: string;
+    to?: string;
+  }) => Promise<Result<GatewayUsageSummary>>;
+  usageEvents: (input?: {
+    limit?: number;
+    cursor?: string;
+  }) => Promise<Result<GatewayUsageEventsResponse>>;
+};
 export type Bridge = {
   state: () => Promise<AppState>;
   command: <T = unknown>(command: Command) => Promise<Result<T>>;
   onState: (cb: (state: AppState) => void) => () => void;
   onAction: (cb: (action: string) => void) => () => void;
+  gateway: GatewayBridge;
 };
 declare global {
   interface Window {

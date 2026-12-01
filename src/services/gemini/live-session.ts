@@ -68,7 +68,7 @@ export class GeminiLiveService {
     if (!key)
       throw new GeminiError(
         "MISSING_KEY",
-        "Add a Gemini API key in Settings before starting.",
+        "Sign in to AiMagic before starting.",
       );
     this.model = model;
     this.key = key;

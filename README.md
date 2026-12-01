@@ -64,11 +64,11 @@ The unpacked app and NSIS installer go to `release/`. The installer is unsigned;
 
 ## Credentials and models
 
-Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, or paste the key directly in Settings → Connection and save it. The main process encrypts the key with Electron safeStorage (Windows DPAPI / macOS Keychain / libsecret). The key is never stored in plaintext and the UI never receives the decrypted value. Environment credentials take precedence; restart after changing environment configuration.
+Copy `.env.example` to `.env` and set `GEMINI_API_KEYS` (one key, or several separated by commas), or paste a key directly in Settings → Connection and save it. The main process encrypts the key with Electron safeStorage (Windows DPAPI / macOS Keychain / libsecret). The key is never stored in plaintext and the UI never receives the decrypted value. Environment credentials take precedence; restart after changing environment configuration. With several keys, requests rotate through them so their quotas add up; a key that is rate limited (429) rests for one minute and a rejected key (invalid, expired or denied) for fifteen, while the others keep serving. The old single `GEMINI_API_KEY` is still read when `GEMINI_API_KEYS` is not set.
 
 | Variable            | Default                 | Usage                               |
 | ------------------- | ----------------------- | ----------------------------------- |
-| `GEMINI_API_KEY`    | empty                   | Main/worker credential only         |
+| `GEMINI_API_KEYS`   | empty                   | One or more comma-separated keys    |
 | `GEMINI_TEXT_MODEL` | `gemini-3.5-flash-lite` | REST chat and SDK answer generation |
 | `GEMINI_LIVE_MODEL` | `gemini-3.8-live`       | Persistent Live audio session       |
 
@@ -177,7 +177,6 @@ Explicit, small, billable API checks:
 ```powershell
 npm run build:desktop
 ./scripts/synthesize-test-question.ps1
-node scripts/check-live.mjs
 node scripts/check-gemini.mjs
 ```
 

@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Paired synthetic coding scenario. Baseline bundle is captured before optimization; no device capture/user DB.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -42,7 +43,7 @@ let firstUsefulMs;
 let started = 0;
 const c = new Controller(
   store,
-  () => process.env.GEMINI_API_KEY || "",
+  () => geminiKey(),
   "environment",
   (state) => {
     if (state.answerPreview && firstUsefulMs === undefined)

@@ -1,24 +1,24 @@
 :root {
-  --canvas: #090d16;
+  --canvas: #050913;
   --surface-strength: 0.92;
-  --surface: rgb(15 23 42 / var(--surface-strength));
-  --surface-raised: #1e293b;
-  --surface-reading: #0f172af8;
-  --surface-input: #0a0f1d;
+  --surface: rgb(8 14 25 / var(--surface-strength));
+  --surface-raised: #142034;
+  --surface-reading: #080e19f8;
+  --surface-input: #080e19;
   --surface-secondary: rgba(255, 255, 255, 0.03);
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  --accent: #6366f1;
+  --accent: #3b82f6;
   --accent-ink: #ffffff;
-  --accent-hover: #4f46e5;
-  --accent-light: #818cf8;
+  --accent-hover: #2563eb;
+  --accent-light: #60a5fa;
   --accent-cyan: #38bdf8;
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
   --border-subtle: rgba(255, 255, 255, 0.07);
   --border-medium: rgba(255, 255, 255, 0.15);
-  --focus: #818cf8;
+  --focus: #60a5fa;
   --radius: 14px;
   --radius-sm: 8px;
   --radius-md: 10px;
@@ -28,20 +28,20 @@
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.5);
   --shadow-panel: 0 16px 48px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.35);
-  --shadow-glow-accent: 0 0 28px rgba(99, 102, 241, 0.45);
+  --shadow-glow: 0 0 20px rgba(59, 130, 246, 0.35);
+  --shadow-glow-accent: 0 0 28px rgba(59, 130, 246, 0.45);
   --shadow-glow-cyan: 0 0 24px rgba(56, 189, 248, 0.3);
   --shadow-glow-danger: 0 0 24px rgba(239, 68, 68, 0.35);
-  --shadow-card-hover: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 16px rgba(99, 102, 241, 0.12);
-  --glow-primary: rgba(99, 102, 241, 0.25);
+  --shadow-card-hover: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 16px rgba(59, 130, 246, 0.12);
+  --glow-primary: rgba(59, 130, 246, 0.25);
   --glow-success: rgba(34, 197, 94, 0.25);
   --glow-danger: rgba(239, 68, 68, 0.25);
   --glow-warning: rgba(234, 179, 8, 0.25);
   --glow-cyan: rgba(56, 189, 248, 0.25);
-  --gradient-accent: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-  --gradient-accent-hover: linear-gradient(135deg, #818cf8 0%, #6366f1 100%);
-  --gradient-subtle: linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(56, 189, 248, 0.04) 100%);
-  --gradient-glow: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.15), transparent 70%);
+  --gradient-accent: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  --gradient-accent-hover: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
+  --gradient-subtle: linear-gradient(135deg, rgba(59, 130, 246, 0.12) 0%, rgba(56, 189, 248, 0.04) 100%);
+  --gradient-glow: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.15), transparent 70%);
   --gradient-card: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.01) 100%);
   --gradient-shimmer: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0) 100%);
   --motion-fast: 110ms;
@@ -56,19 +56,19 @@
   --blur: 20px;
 }
 :root[data-appearance="solid"] {
-  --surface: #0f172a;
-  --surface-reading: #0f172a;
-  --surface-input: #0a0f1d;
+  --surface: #080e19;
+  --surface-reading: #080e19;
+  --surface-input: #080e19;
   --blur: 0px;
 }
 :root[data-appearance="reduced"] {
-  --surface: #0f172af8;
+  --surface: #080e19f8;
   --blur: 0px;
   --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --surface: #0f172a;
+    --surface: #080e19;
     --blur: 0px;
   }
 }

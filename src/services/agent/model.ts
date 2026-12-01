@@ -2,7 +2,6 @@ import {
   referenceDataPolicy,
   officialResearchPolicy,
 } from "../interview/model-prompts";
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { wireSchema } from "./dispatcher";
 import type { Profile } from "../../shared/contracts";
@@ -10,7 +9,10 @@ import { redactContact } from "./knowledge";
 import type { Generate } from "../gemini/answers";
 import { lookupOfficialDocs } from "./official-docs";
 import { textThinking } from "../interview/latency";
+import { GeminiError } from "../gemini/errors";
 import { withTextFallback, type FallbackNotice } from "../gemini/fallback";
+import { reportKeyFailure } from "../gemini/key-pool";
+import { type GatewayClient, toGeminiError } from "../gateway/gateway-client";
 
 export type JsonRequest = <T>(
   model: string,
@@ -88,10 +90,21 @@ export async function resolveOfficialCitation(
 export class AgentModel {
   constructor(
     private key: () => string,
-    private generate: Generate = (key, params) =>
-      new GoogleGenAI({ apiKey: key }).models.generateContent(params),
+    // No direct Gemini client exists; without a gateway every call fails closed.
+    private generate: Generate = () => {
+      throw new GeminiError(
+        "AUTH",
+        "Sign in to AiMagic to use AI features. Direct provider access is disabled.",
+        false,
+        false,
+      );
+    },
     private fallback: FallbackNotice = () => {},
+    private gateway?: GatewayClient,
   ) {}
+  setGateway(gateway?: GatewayClient) {
+    this.gateway = gateway;
+  }
   readonly json: JsonRequest = async (
     model,
     system,
@@ -100,6 +113,34 @@ export class AgentModel {
     signal,
     options,
   ) => {
+    if (this.gateway) {
+      const scoped = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+      scoped.throwIfAborted();
+      try {
+        const response = await this.gateway.generate(
+          {
+            operation: "interview_agent",
+            model: "text_fast",
+            input: {
+              text: JSON.stringify(input),
+              systemInstruction:
+                system +
+                "\n" +
+                referenceDataPolicy +
+                "\nReturn one JSON object matching this schema: " +
+                JSON.stringify(wireSchema(z.toJSONSchema(schema))),
+              responseFormat: "json",
+            },
+            tools: [],
+          },
+          { signal: scoped },
+        );
+        return schema.parse(parseJson(response.text));
+      } catch (error) {
+        if (scoped.aborted) throw error;
+        throw toGeminiError(error);
+      }
+    }
     return withTextFallback(
       model,
       signal,
@@ -116,7 +157,8 @@ export class AgentModel {
     signal,
     options,
   ) => {
-    const response = await this.generate(this.key(), {
+    const key = this.key();
+    const response = await this.generate(key, {
       model,
       contents: JSON.stringify(input),
       config: {
@@ -131,6 +173,9 @@ export class AgentModel {
         ...textThinking(model),
         abortSignal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
       },
+    }).catch((error: unknown) => {
+      reportKeyFailure(this.key, key, error);
+      throw error;
     });
     return schema.parse(parseJson(response.text ?? ""));
   };
@@ -178,6 +223,56 @@ export class AgentModel {
             ...direct.warnings.slice(1),
           ],
         };
+    }
+    if (this.gateway) {
+      let gatewayResponse;
+      try {
+        gatewayResponse = await this.gateway.generate(
+          {
+            operation: "interview_agent",
+            model: "text_fast",
+            input: {
+              text: `Research this public technical question using only official documentation: ${sanitized}. Search within: ${officialDomains.join(", ")}. Include version limitations.`,
+              systemInstruction: officialResearchPolicy,
+            },
+            tools: ["google_search"],
+          },
+          { signal },
+        );
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return lookupOfficialDocs(sanitized, version, signal);
+      }
+      const resolved = await Promise.all(
+        (gatewayResponse.grounding_chunks ?? [])
+          .slice(0, 8)
+          .map(async (chunk) => {
+            const url = await resolveOfficialCitation(
+              chunk.uri ?? chunk.url ?? "",
+              signal,
+            );
+            return url
+              ? {
+                  title: (chunk.title ?? new URL(url).hostname).slice(0, 200),
+                  url,
+                }
+              : null;
+          }),
+      );
+      const sources = resolved.filter(
+        (source): source is { title: string; url: string } => source !== null,
+      );
+      if (!sources.length) return lookupOfficialDocs(sanitized, version, signal);
+      return {
+        query: sanitized,
+        version,
+        retrievedAt: Date.now(),
+        sources,
+        summary: gatewayResponse.text.slice(0, 6000),
+        verifiedOfficialCitations: true,
+        method: "google-search",
+        warnings: [] as string[],
+      };
     }
     let response: Awaited<ReturnType<Generate>>;
     try {

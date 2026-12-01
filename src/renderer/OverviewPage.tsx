@@ -100,7 +100,7 @@ export const OverviewPage = memo(function OverviewPage({
               className="accent-link"
               style={{
                 fontSize: 12,
-                color: "var(--accent-light, #818cf8)",
+                color: "var(--accent-light, #60a5fa)",
                 fontWeight: 600,
               }}
             >
@@ -125,7 +125,7 @@ export const OverviewPage = memo(function OverviewPage({
               className="accent-link"
               style={{
                 fontSize: 12,
-                color: "var(--accent-light, #818cf8)",
+                color: "var(--accent-light, #60a5fa)",
                 fontWeight: 600,
               }}
             >
@@ -150,7 +150,7 @@ export const OverviewPage = memo(function OverviewPage({
               className="accent-link"
               style={{
                 fontSize: 12,
-                color: "var(--accent-light, #818cf8)",
+                color: "var(--accent-light, #60a5fa)",
                 fontWeight: 600,
               }}
             >

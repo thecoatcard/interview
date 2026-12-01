@@ -164,7 +164,7 @@ floatingHistory: FloatingTurn[]  // unified interview+chat+rewrite history for f
 ### 3.9 Secure Key Storage (`src/main/secure-key.ts`)
 
 - **Encryption**: `safeStorage.encryptString/decryptString` (DPAPI on Windows, Keychain on macOS, libsecret on Linux)
-- **Fallback**: If unavailable, requires `GEMINI_API_KEY` env var
+- **Fallback**: If unavailable, requires `GEMINI_API_KEYS` env var
 - **Integrity**: SHA-256 hash stored alongside encrypted key; verified on boot
 - **Import/Export**: File import (txt/env) → encrypt → store; removal clears local only (env var persists)
 

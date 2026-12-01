@@ -84,13 +84,13 @@
 /* Accent glowing ripple for active or streaming states */
 @keyframes accent-ripple {
   0% {
-    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.6);
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.6);
   }
   70% {
-    box-shadow: 0 0 0 7px rgba(99, 102, 241, 0);
+    box-shadow: 0 0 0 7px rgba(59, 130, 246, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
   }
 }
 
@@ -226,14 +226,14 @@ details[open] > :not(summary) {
 
 .tool-tile:hover {
   transform: translateY(-2px);
-  border-color: rgba(99, 102, 241, 0.38);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 16px rgba(99, 102, 241, 0.12);
+  border-color: rgba(59, 130, 246, 0.38);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 16px rgba(59, 130, 246, 0.12);
 }
 
 .stat:hover {
   transform: translateY(-2px);
-  border-color: rgba(99, 102, 241, 0.3);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), 0 0 12px rgba(99, 102, 241, 0.08);
+  border-color: rgba(59, 130, 246, 0.3);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), 0 0 12px rgba(59, 130, 246, 0.08);
 }
 
 /* Button micro-interactions: tactile active press & smooth transitions */

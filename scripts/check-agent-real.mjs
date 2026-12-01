@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Explicit integration checks using synthetic evidence only. No device audio or user database.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -20,10 +21,10 @@ await build({
 const api = createRequire(import.meta.url)(
   resolve("dist/check-agent-real.cjs"),
 );
-const key = () => process.env.GEMINI_API_KEY || "";
+const key = () => geminiKey();
 if (!key())
   throw new Error(
-    "Configure GEMINI_API_KEY for this opt-in integration check.",
+    "Configure GEMINI_API_KEYS for this opt-in integration check.",
   );
 const profile = api.profileSchema.parse({
   name: "Synthetic Candidate",

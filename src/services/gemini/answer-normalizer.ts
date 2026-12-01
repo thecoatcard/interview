@@ -1,6 +1,7 @@
 import { answerSchema, type Answer } from "../../shared/contracts";
 import { classifyQuestion } from "../interview/pipeline";
 import { detectedCodeLanguage } from "../../shared/code-language";
+import { mathToText } from "../../shared/math-text";
 
 export class AnswerFormatError extends Error {
   constructor(public readonly fields: string[]) {
@@ -139,5 +140,18 @@ export function normalizeAnswer(raw: string, question: string): Answer {
         ),
       ].slice(0, 12),
     );
-  return parsed.data;
+  // The model may write math as LaTeX; every prose field is stored as readable text.
+  const { data } = parsed;
+  const text = <T extends string | null | undefined>(value: T): T =>
+    (typeof value === "string" ? mathToText(value) : value) as T;
+  return {
+    ...data,
+    answer: mathToText(data.answer),
+    keyPoints: data.keyPoints.map(mathToText),
+    codeExplanation: text(data.codeExplanation),
+    timeComplexity: text(data.timeComplexity),
+    spaceComplexity: text(data.spaceComplexity),
+    edgeCases: data.edgeCases.map(mathToText),
+    clarifyingNotes: text(data.clarifyingNotes),
+  };
 }

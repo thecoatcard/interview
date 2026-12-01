@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Opt-in synthetic request. No credential, resume, transcript or provider body is logged.
 import { build } from "esbuild";
 import { createRequire } from "node:module";
@@ -5,12 +6,12 @@ import { resolve } from "node:path";
 import { writeFileSync } from "node:fs";
 import { config } from "dotenv";
 config({ quiet: true });
-if (!process.env.GEMINI_API_KEY) throw new Error("Configure a Gemini key before running this opt-in verification.");
+if (!geminiKey()) throw new Error("Configure a Gemini key before running this opt-in verification.");
 await build({ entryPoints: ["src/services/gemini/rest.ts"], outfile: "dist/verify-rest-fallback.cjs", bundle: true, platform: "node", format: "cjs" });
 const require = createRequire(import.meta.url);
 const { GeminiTextService } = require(resolve("dist/verify-rest-fallback.cjs"));
 const notices = [];
-const service = new GeminiTextService(() => process.env.GEMINI_API_KEY, fetch, (from, to) => notices.push({ from, to }));
+const service = new GeminiTextService(() => geminiKey(), fetch, (from, to) => notices.push({ from, to }));
 let report;
 try {
   const text = await service.chat("gemini-text-unavailable-fallback-fixture", [{ role: "user", text: "Reply with exactly OK." }], "Synthetic connectivity test.", AbortSignal.timeout(60000), () => {});

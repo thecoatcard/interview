@@ -18,14 +18,6 @@ await build({
   sourcemap: true,
 });
 await build({
-  entryPoints: ["src/services/gemini/live-worker.ts"],
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  outfile: "dist/main/live-worker.cjs",
-  sourcemap: true,
-});
-await build({
   entryPoints: ["src/main/main.ts"],
   bundle: true,
   platform: "node",

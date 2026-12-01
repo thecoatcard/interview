@@ -31,7 +31,6 @@ export function SettingsForm({
   const [draft, setDraft] = useSavedDraft(state.settings);
   const [category, setCategory] = useState<Category>("Connection");
   const [busy, setBusy] = useState(false);
-  const [pastedKey, setPastedKey] = useState("");
   const dirty = JSON.stringify(draft) !== JSON.stringify(state.settings);
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -57,10 +56,6 @@ export function SettingsForm({
         e.preventDefault();
         setBusy(true);
         try {
-          if (pastedKey) {
-            const ok = await run({ type: "saveKey", value: { key: pastedKey } });
-            if (ok) setPastedKey("");
-          }
           await onSave(draft);
         } finally {
           setBusy(false);
@@ -117,58 +112,25 @@ export function SettingsForm({
       <div className="settings-content">
         <section {...panel("Connection")}>
           <span className="eyebrow">CONNECTION</span>
-          <h2>Gemini Live and SDK chat</h2>
+          <h2>AiMagic connection</h2>
           <p className="connection-status">
-            <span className={`status-dot ${state.hasKey ? "recording" : ""}`} />
-            {state.hasKey
-              ? `API key configured · ${state.keySource}`
-              : "API key required"}
+            <span className={`status-dot ${state.hasKey ? "ok" : ""}`} />
+            {state.gatewaySession?.loggedIn
+              ? `Signed in as ${state.gatewaySession.email}`
+              : "Sign in required"}
           </p>
           <p className="muted">
-            Paste your Gemini API key directly. The key is encrypted with
-            operating system storage and never saved in plaintext.
+            AI requests go through AiMagicBackend. Manage your account and see
+            usage on the Usage page. The free service can take up to a minute to
+            wake up after it has been idle.
           </p>
-          <div className="row">
-            <label>
-              API key
-              <input
-                type="password"
-                value={pastedKey}
-                onChange={(e) => setPastedKey(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (pastedKey) {
-                      void run({
-                        type: "saveKey",
-                        value: { key: pastedKey },
-                      }).then((ok) => {
-                        if (ok) setPastedKey("");
-                      });
-                    }
-                  }
-                }}
-                disabled={busy}
-                placeholder="Paste your Gemini API key"
-              />
-            </label>
-            <button
-              type="button"
-              disabled={busy || !pastedKey}
-              onClick={async () => {
-                const ok = await run({ type: "saveKey", value: { key: pastedKey } });
-                if (ok) setPastedKey("");
-              }}
-            >
-              Save API key
-            </button>
+          <div className="row key-row">
             <button
               type="button"
               disabled={busy || !state.hasKey}
               onClick={() => void run({ type: "health" })}
             >
-              Test chat connection (SDK)
+              Test chat connection
             </button>
             <button
               type="button"
@@ -180,13 +142,6 @@ export function SettingsForm({
           </div>
           <div className="form-grid">
             <label>
-              Text model
-              <input
-                value={draft.textModel}
-                onChange={(e) => update("textModel", e.target.value)}
-              />
-            </label>
-            <label>
               Live audio model
               <input
                 value={draft.liveModel}
@@ -194,25 +149,6 @@ export function SettingsForm({
               />
             </label>
           </div>
-          <details className="help-details">
-            <summary>How these connections work</summary>
-            <p>
-              Manual chat uses the Gemini SDK. Audio uses the persistent Live
-              connection; automatic answers use the text model. Live fallback:
-              gemini-3.8-live-extended-thinking. Text model fallback:
-              gemini-3.1-flash-lite. Fallback use is shown in the workspace.
-              Connectivity tests send small requests and may incur API charges.
-              Save model changes before testing.
-            </p>
-          </details>
-          <button
-            type="button"
-            className="text-button danger-text"
-            disabled={busy}
-            onClick={() => void run({ type: "removeKey" })}
-          >
-            Remove saved key
-          </button>
         </section>
         <section {...panel("Answer behavior")}>
           <span className="eyebrow">ANSWERS</span>
@@ -263,6 +199,12 @@ export function SettingsForm({
             description="Research is optional. Queries use public technical terms."
             checked={draft.researchEnabled}
             onChange={(v) => update("researchEnabled", v)}
+          />
+          <SwitchRow
+            label="Prepare answers to common questions in advance"
+            description="Uses several AI requests each time your profile changes. Off by default."
+            checked={draft.prepareAnswers}
+            onChange={(v) => update("prepareAnswers", v)}
           />
           <SwitchRow
             label="Enable local isolated JavaScript / TypeScript tests"

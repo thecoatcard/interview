@@ -26,6 +26,8 @@ import { AudioCapture, type CaptureSource } from "../services/audio/capture";
 import { AnswerCard, RichText, ErrorBoundary } from "./components";
 import { AgentPanel, Clarification } from "./AgentPanel";
 import { FloatingAnswer } from "./FloatingAnswer";
+import { UsagePanel } from "./GatewayPanel";
+import { LoginScreen } from "./LoginScreen";
 
 export type Page =
   | "Overview"
@@ -34,6 +36,7 @@ export type Page =
   | "Profile"
   | "Agent tools"
   | "History"
+  | "Usage"
   | "Settings";
 const pages: [Page, string][] = [
   ["Overview", "◈"],
@@ -42,6 +45,7 @@ const pages: [Page, string][] = [
   ["Profile", "◇"],
   ["Agent tools", "✦"],
   ["History", "◷"],
+  ["Usage", "◔"],
   ["Settings", "⚙"],
 ];
 export function App() {
@@ -238,6 +242,15 @@ export function App() {
         <h1>Opening your workspace…</h1>
         {localError && <p role="alert">{localError}</p>}
       </main>
+    );
+  // Sign-in gate: nothing AI related renders until the main process reports a session.
+  if (state.gatewaySession && !state.gatewaySession.loggedIn)
+    return isFloating ? (
+      <main className="standalone">
+        <p>Sign in from the main window to use AI features.</p>
+      </main>
+    ) : (
+      <LoginScreen session={state.gatewaySession} />
     );
   const copy = (text: string) => {
     void send({ type: "copy", value: text }).then(() =>
@@ -559,6 +572,10 @@ export function App() {
             onLanguage={async (value, entryId) => {
               setLocalError("");
               await send({ type: "codeLanguage", value, entryId });
+            }}
+            onRetry={(id) => {
+              setLocalError("");
+              void send({ type: "retryTurn", value: id });
             }}
             onCancel={() => {
               void send({ type: "cancelChat" });
@@ -885,12 +902,12 @@ export function App() {
                               padding: "3px 8px",
                               borderRadius: 6,
                               background:
-                                responseDepth === mode ? "#6366f1" : "#1a1f29",
+                                responseDepth === mode ? "var(--accent)" : "var(--surface-input)",
                               color:
                                 responseDepth === mode ? "#ffffff" : "#b5c0cf",
                               border: "1px solid",
                               borderColor:
-                                responseDepth === mode ? "#818cf8" : "#363b46",
+                                responseDepth === mode ? "var(--accent-light)" : "var(--border-strong)",
                               cursor: "pointer",
                             }}
                           >
@@ -1240,6 +1257,11 @@ export function App() {
           />
           </ErrorBoundary>
         </div>
+        {page === "Usage" && state.gatewaySession && (
+          <ErrorBoundary fallbackTitle="Usage unavailable">
+            <UsagePanel session={state.gatewaySession} />
+          </ErrorBoundary>
+        )}
         {page === "History" && (
           <ErrorBoundary fallbackTitle="History unavailable">
             <HistoryPage

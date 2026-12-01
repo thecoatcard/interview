@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Focused floating response and REST follow-up, synthetic state only.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -30,7 +31,7 @@ const store = {
 };
 const c = new Controller(
   store,
-  () => process.env.GEMINI_API_KEY || "",
+  () => geminiKey(),
   "environment",
   () => {},
 );

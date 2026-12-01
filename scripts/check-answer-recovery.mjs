@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // First malformed output is simulated; the repair and coding answer use the real API.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -19,7 +20,7 @@ await build({
 const { GeminiAnswerService, GeminiConfig } = createRequire(import.meta.url)(
   resolve("dist/check-recovery.cjs"),
 );
-const key = process.env.GEMINI_API_KEY || "";
+const key = geminiKey();
 const model = new GeminiConfig().textModel;
 let calls = 0;
 const recovery = [];

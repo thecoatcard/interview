@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Real automatic code-preparation workflow; synthetic input, isolated store, no device capture.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -38,7 +39,7 @@ const store = {
 };
 const c = new Controller(
   store,
-  () => process.env.GEMINI_API_KEY || "",
+  () => geminiKey(),
   "environment",
   () => {},
 );

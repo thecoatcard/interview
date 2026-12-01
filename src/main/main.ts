@@ -31,7 +31,12 @@ import { applyAppearance } from "./appearance";
 import { readResume } from "../services/interview/resume-file";
 import { allowCapturePermission } from "./capture-permissions";
 import { getPrimaryDisplaySource } from "./display-source";
-import { createSdkConnector } from "../services/gemini/live-transport";
+import {
+  GatewaySessionManager,
+  type SessionVault,
+  type StoredGatewaySession,
+} from "./gateway-session";
+import { toGeminiError } from "../services/gateway/gateway-client";
 import { type AppState, type Command, type Result } from "../shared/contracts";
 
 loadEnv({ quiet: true });
@@ -52,7 +57,6 @@ let mainWindow: BrowserWindow | null = null;
 let floating: BrowserWindow | null = null;
 let controller: Controller;
 let store: LocalStore;
-let savedKey = "";
 let sourceId = "";
 let quitting = false;
 let appTray: Tray | null = null;
@@ -83,9 +87,9 @@ function trusted(contentsId: number, frameUrl: string) {
       frameUrl.split("#")[0] === w.webContents.getURL().split("#")[0],
   );
 }
-function secureStorage() {
+async function secureStorage() {
   return (
-    safeStorage.isEncryptionAvailable() &&
+    (await safeStorage.isAsyncEncryptionAvailable()) &&
     (process.platform !== "linux" ||
       safeStorage.getSelectedStorageBackend() !== "basic_text")
   );
@@ -213,7 +217,16 @@ async function showMain() {
   mainWindow?.show();
   mainWindow?.focus();
 }
+// Signed out means the login screen is the only usable surface. Anything that would open the
+// floating answer window or start AI work brings the login window forward instead.
+const signedOut = () =>
+  !!controller?.state.gatewaySession && !controller.state.gatewaySession.loggedIn;
 async function showFloat() {
+  if (signedOut()) {
+    if (floating && !floating.isDestroyed()) floating.hide();
+    await showMain();
+    return;
+  }
   if (!floating) await createWindow(true);
   floating?.show();
   floating?.focus();
@@ -300,12 +313,18 @@ function shortcuts() {
   const failures: string[] = [];
   const callbacks = {
     toggle: () => {
-      if (floating?.isVisible()) floating.hide();
+      if (signedOut()) void showMain();
+      else if (floating?.isVisible()) floating.hide();
       else void showFloat();
     },
-    pause: () => controller.pause(),
+    pause: () => {
+      if (signedOut()) void showMain();
+      else controller.pause();
+    },
     chat: () => {
-      void showMain().then(() => action("chat"));
+      void showMain().then(() => {
+        if (!signedOut()) action("chat");
+      });
     },
     copy: () => {
       if (controller.state.answer)
@@ -354,101 +373,6 @@ async function nativeCommand(
   switch (command.type) {
     case "start":
       return controller.command(command);
-    case "importKey": {
-      if (!secureStorage())
-        throw new Error(
-          "Operating system secure key storage is unavailable. Set GEMINI_API_KEY in the environment instead.",
-        );
-      const choice = await dialog.showOpenDialog({
-        title: "Import Gemini API key from a local text file",
-        properties: ["openFile"],
-        filters: [
-          { name: "Key text or environment file", extensions: ["txt", "env"] },
-        ],
-      });
-      if (choice.canceled) return;
-      const path = choice.filePaths[0];
-      if (statSync(path).size > 16384)
-        throw new Error("Key file must be under 16 KB.");
-      const content = readFileSync(path, "utf8").trim();
-      const key = (
-        content.match(/^\s*GEMINI_API_KEY\s*=\s*["']?([^\s"']+)/m)?.[1] ??
-        content
-      ).trim();
-      if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key))
-        throw new Error(
-          "Key file must contain a Gemini API key or GEMINI_API_KEY=value.",
-        );
-      store.set(
-        "encryptedKey",
-        safeStorage.encryptString(key).toString("base64"),
-      );
-      savedKey = key;
-      controller.state.hasKey = true;
-      controller.state.keySource = process.env.GEMINI_API_KEY
-        ? "environment"
-        : "encrypted";
-      controller.state.error = null;
-      controller.emit();
-      return "Key saved using OS encryption. The source file can now be deleted.";
-    }
-    case "saveKey": {
-      const raw =
-        typeof command.value === "object" &&
-        command.value !== null &&
-        "key" in command.value
-          ? String((command.value as { key: unknown }).key)
-          : "";
-      const trimmed = raw.trim();
-      const key = (
-        trimmed.match(/^\s*GEMINI_API_KEY\s*=\s*["']?([^\s"']+)/m)?.[1] ??
-        trimmed
-      )
-        .replace(/^["']|["']$/g, "")
-        .replace(/[\r\n\t]/g, "")
-        .trim();
-      if (!key || key.length < 10)
-        throw new Error(
-          "API key cannot be empty. Please enter a valid Gemini API key.",
-        );
-      let saved = false;
-      if (secureStorage()) {
-        try {
-          store.set(
-            "encryptedKey",
-            safeStorage.encryptString(key).toString("base64"),
-          );
-          saved = true;
-        } catch (encErr) {
-          console.warn(
-            "safeStorage encryption failed, using fallback storage:",
-            encErr,
-          );
-        }
-      }
-      if (!saved) {
-        store.set("encryptedKey", Buffer.from(key, "utf8").toString("base64"));
-      }
-      savedKey = key;
-      controller.state.hasKey = true;
-      controller.state.keySource = process.env.GEMINI_API_KEY
-        ? "environment"
-        : "encrypted";
-      controller.state.error = null;
-      controller.emit();
-      return "API key saved successfully.";
-    }
-    case "removeKey":
-      store.remove("encryptedKey");
-      savedKey = "";
-      controller.state.hasKey = !!process.env.GEMINI_API_KEY;
-      controller.state.keySource = process.env.GEMINI_API_KEY
-        ? "environment"
-        : "none";
-      controller.emit();
-      return process.env.GEMINI_API_KEY
-        ? "Saved key removed. The environment key is still active; remove it and restart to disconnect."
-        : "Saved API key removed.";
     case "float":
       await showFloat();
       return;
@@ -576,29 +500,8 @@ async function boot() {
       ? join(process.resourcesPath, "sql-wasm.wasm")
       : join(app.getAppPath(), "node_modules/sql.js/dist/sql-wasm.wasm"),
   );
-  const encrypted = store.get<string>("encryptedKey");
-  try {
-    if (encrypted) {
-      if (secureStorage()) {
-        try {
-          savedKey = safeStorage.decryptString(Buffer.from(encrypted, "base64"));
-        } catch {
-          const plain = Buffer.from(encrypted, "base64").toString("utf8");
-          if (/^[A-Za-z0-9_\-]{20,200}$/.test(plain)) savedKey = plain;
-        }
-      } else {
-        const plain = Buffer.from(encrypted, "base64").toString("utf8");
-        if (/^[A-Za-z0-9_\-]{20,200}$/.test(plain)) savedKey = plain;
-      }
-    }
-
-  } catch {
-    savedKey = "";
-  }
-  const sanitizeKey = (raw?: string): string => {
-    if (!raw) return "";
-    return raw.trim().replace(/^["']|["']$/g, "").replace(/[\r\n\t]/g, "").trim();
-  };
+  // Provider keys are no longer supported. Remove any key saved by an older version.
+  store.remove("encryptedKey");
   const electronFetch: typeof fetch = async (input, init) => {
     try {
       if (typeof net !== "undefined" && typeof net.fetch === "function") {
@@ -609,31 +512,100 @@ async function boot() {
     }
     return fetch(input, init);
   };
+  // Tokens live only in an OS-encrypted blob (safeStorage). Without OS encryption nothing is saved.
+  const vault: SessionVault = {
+    available: secureStorage,
+    async load() {
+      const blob = store.get<string>("gatewaySession");
+      if (!blob) return null;
+      const decrypted = await safeStorage.decryptStringAsync(
+        Buffer.from(blob, "base64"),
+      );
+      return JSON.parse(decrypted.result) as StoredGatewaySession;
+    },
+    async save(session) {
+      store.set(
+        "gatewaySession",
+        (await safeStorage.encryptStringAsync(JSON.stringify(session))).toString(
+          "base64",
+        ),
+      );
+    },
+    async clear() {
+      store.set("gatewaySession", "");
+    },
+  };
+  const gatewaySession = new GatewaySessionManager({
+    vault,
+    defaultGatewayUrl:
+      process.env.AIMAGIC_GATEWAY_URL?.trim() || "https://aimagicbackend.onrender.com",
+    fetch: electronFetch,
+    version: app.getVersion(),
+  });
+  await gatewaySession.restore();
   controller = new Controller(
     store,
-    () => sanitizeKey(process.env.GEMINI_API_KEY || savedKey),
-    process.env.GEMINI_API_KEY
-      ? "environment"
-      : savedKey
-        ? "encrypted"
-        : "none",
+    () => "",
+    "none",
     broadcast,
     electronFetch,
-    createSdkConnector(
-      app.isPackaged
-        ? join(
-            process.resourcesPath,
-            "app.asar.unpacked/dist/main/live-worker.cjs",
-          )
-        : join(__dirname, "live-worker.cjs"),
-    ),
+    undefined,
     app.isPackaged
       ? join(
           process.resourcesPath,
           "app.asar.unpacked/dist/main/code-worker.cjs",
         )
       : join(__dirname, "code-worker.cjs"),
+    gatewaySession.client,
   );
+  controller.attachSession(gatewaySession);
+  gatewaySession.onChange(() => {
+    controller.syncSession();
+    if (!gatewaySession.isSignedIn()) {
+      if (floating && !floating.isDestroyed()) floating.hide();
+      void showMain();
+    }
+  });
+  const gatewayHandlers = {
+    "gateway:request-otp": (i: { gatewayUrl: string; email: string }) =>
+      gatewaySession.requestOtp(i.gatewayUrl, i.email),
+    "gateway:verify-otp": (i: {
+      gatewayUrl: string;
+      email: string;
+      otp: string;
+      referralCode?: string;
+    }) => gatewaySession.verifyOtp(i.gatewayUrl, i.email, i.otp, i.referralCode),
+    "gateway:logout": () => gatewaySession.logout(),
+    "gateway:session-status": () => gatewaySession.status(),
+    "gateway:usage-summary": (i?: { from?: string; to?: string }) =>
+      gatewaySession.usageSummary(i),
+    "gateway:usage-events": (i?: { limit?: number; cursor?: string }) =>
+      gatewaySession.usageEvents(i),
+  };
+  for (const [channel, handler] of Object.entries(gatewayHandlers)) {
+    ipcMain.handle(channel, async (event, input): Promise<Result> => {
+      if (
+        !trusted(event.sender.id, event.senderFrame?.url ?? "") ||
+        event.senderFrame !== event.sender.mainFrame
+      )
+        return { ok: false, error: "Untrusted sender." };
+      try {
+        const value = await (handler as (i: unknown) => Promise<unknown>)(input);
+        return { ok: true, value };
+      } catch (error) {
+        // Messages come from the gateway or our own validation; they never contain tokens.
+        return {
+          ok: false,
+          error:
+            error instanceof Error && error.name !== "GatewayError"
+              ? error.message
+              : toGeminiError(error).message,
+        };
+      }
+    });
+  }
+  // Warm the prepared answers once startup settles; a live question cancels this.
+  setTimeout(() => void controller.prepareAnswers(), 5000).unref();
   session.defaultSession.setPermissionRequestHandler(
     (contents, permission, callback, details) =>
       callback(
@@ -732,6 +704,7 @@ async function boot() {
         "This action",
         "Open and select",
         "Operating system",
+        "Sign in",
         "Key file",
         "Audio source",
         "Resume text",

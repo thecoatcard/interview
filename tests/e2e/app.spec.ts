@@ -95,7 +95,7 @@ test("LeetCode 3963 and its pasted Java driver error preserve the actual grid ta
     {
       cwd: compile,
       timeout: 20000,
-      env: { ...process.env, GEMINI_API_KEY: "" },
+      env: { ...process.env, GEMINI_API_KEYS: "" },
       stdio: "pipe",
       windowsHide: true,
     },
@@ -432,7 +432,7 @@ test("solid workspace passes automated accessibility checks and records local fr
     args: ["."],
     env: {
       ...process.env,
-      GEMINI_API_KEY: "",
+      GEMINI_API_KEYS: "",
       COPILOT_TEST_USER_DATA: mkdtempSync(join(tmpdir(), "copilot-a11y-e2e-")),
     },
   });
@@ -506,7 +506,7 @@ test("glass layouts preserve drafts, respect reduced motion and keep compact flo
     args: ["."],
     env: {
       ...process.env,
-      GEMINI_API_KEY: "",
+      GEMINI_API_KEYS: "",
       COPILOT_TEST_USER_DATA: mkdtempSync(
         join(tmpdir(), "copilot-design-e2e-"),
       ),
@@ -701,7 +701,7 @@ test("agent tools execute local calculations/code, review corrections and retain
   const userData = mkdtempSync(join(tmpdir(), "copilot-agent-e2e-"));
   const env = {
     ...process.env,
-    GEMINI_API_KEY: "",
+    GEMINI_API_KEYS: "",
     COPILOT_TEST_USER_DATA: userData,
   };
   let app = await electron.launch({ args: ["."], env });
@@ -856,7 +856,7 @@ test("desktop startup, validation, profile persistence, chat errors and floating
   const userData = mkdtempSync(join(tmpdir(), "copilot-e2e-"));
   const env = {
     ...process.env,
-    GEMINI_API_KEY: "",
+    GEMINI_API_KEYS: "",
     COPILOT_TEST_USER_DATA: userData,
   };
   let app = await electron.launch({ args: ["."], env });
@@ -893,7 +893,7 @@ test("desktop startup, validation, profile persistence, chat errors and floating
     .getByRole("textbox", { name: "Chat message" })
     .fill("Explain a hash map.");
   await page.getByRole("button", { name: "Send ↑" }).click();
-  await expect(page.getByRole("alert")).toContainText("Add a Gemini API key");
+  await expect(page.getByRole("alert")).toContainText("Sign in to AiMagic");
   await page.getByRole("button", { name: "Interview", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Start capture" }),
@@ -942,7 +942,7 @@ test("floating panel shows only the focused question, answer, inline code and wo
     args: ["."],
     env: {
       ...process.env,
-      GEMINI_API_KEY: "",
+      GEMINI_API_KEYS: "",
       COPILOT_TEST_USER_DATA: mkdtempSync(
         join(tmpdir(), "copilot-float-focused-"),
       ),
@@ -1202,7 +1202,7 @@ test("capture start, pause, resume and stop release a synthetic microphone strea
     args: ["."],
     env: {
       ...process.env,
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+      GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
       COPILOT_TEST_USER_DATA: mkdtempSync(
         join(tmpdir(), "copilot-capture-e2e-"),
       ),
@@ -1292,7 +1292,7 @@ test("native Chromium test microphone is granted after Start without a confirmat
     args: [".", "--use-fake-device-for-media-stream"],
     env: {
       ...process.env,
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+      GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
       COPILOT_TEST_USER_DATA: mkdtempSync(
         join(tmpdir(), "copilot-permission-e2e-"),
       ),
@@ -1330,7 +1330,7 @@ test("known synthetic speech goes through actual Live audio, question detection 
     args: ["."],
     env: {
       ...process.env,
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+      GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
       COPILOT_TEST_USER_DATA: mkdtempSync(
         join(tmpdir(), "copilot-live-answer-e2e-"),
       ),
@@ -1456,7 +1456,7 @@ test("known synthetic speech goes through actual Live audio, question detection 
     args: ["."],
     env: {
       ...process.env,
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+      GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
       COPILOT_TEST_USER_DATA: userData,
     },
   });

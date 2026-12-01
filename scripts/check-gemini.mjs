@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Explicit small billable REST chat check. No device audio is captured.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -18,7 +19,7 @@ const { GeminiTextService, GeminiConfig } = createRequire(import.meta.url)(
   resolve("dist/check-chat.cjs"),
 );
 try {
-  await new GeminiTextService(() => process.env.GEMINI_API_KEY || "").chat(
+  await new GeminiTextService(() => geminiKey()).chat(
     new GeminiConfig().textModel,
     [{ role: "user", text: "Say hello in one word." }],
     "Be brief.",

@@ -28,5 +28,13 @@ const api: Bridge = {
     ipcRenderer.on("copilot:action", listener);
     return () => ipcRenderer.removeListener("copilot:action", listener);
   },
+  gateway: {
+    requestOtp: (input) => ipcRenderer.invoke("gateway:request-otp", input),
+    verifyOtp: (input) => ipcRenderer.invoke("gateway:verify-otp", input),
+    logout: () => ipcRenderer.invoke("gateway:logout"),
+    sessionStatus: () => ipcRenderer.invoke("gateway:session-status"),
+    usageSummary: (input) => ipcRenderer.invoke("gateway:usage-summary", input),
+    usageEvents: (input) => ipcRenderer.invoke("gateway:usage-events", input),
+  },
 };
 contextBridge.exposeInMainWorld("copilot", api);

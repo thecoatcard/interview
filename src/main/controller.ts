@@ -24,6 +24,10 @@ import {
   resumeContentFields,
 } from "../services/interview/resume";
 import { chatAnswer } from "../services/interview/chat-answer";
+import {
+  PREPARED_QUESTIONS,
+  PreparedAnswers,
+} from "../services/interview/prepared-answers";
 import { conversationalReply } from "../services/interview/conversational-reply";
 import {
   interviewResponsePolicy,
@@ -42,6 +46,7 @@ import {
   type FloatingTurn,
   type AppState,
   type Command,
+  type GatewaySessionStatus,
   type SessionRecord,
 } from "../shared/contracts";
 import { GeminiTextService, GeminiHealthCheck } from "../services/gemini/rest";
@@ -54,9 +59,13 @@ import {
 } from "../services/interview/pipeline";
 import { GeminiLiveService } from "../services/gemini/live-session";
 import {
-  createSdkConnector,
+  createGatewayLiveConnector,
   type LiveConnector,
 } from "../services/gemini/live-transport";
+import {
+  GatewayClient,
+  type GatewayConfig,
+} from "../services/gateway/gateway-client";
 import { GeminiAnswerService } from "../services/gemini/answers";
 import { resolve } from "node:path";
 import type { Segment } from "../shared/contracts";
@@ -100,13 +109,40 @@ type CodeJob = {
   timer?: ReturnType<typeof setTimeout>;
 };
 
+// Upper bound on simultaneous answer generations; extra questions wait their turn in order.
+const MAX_CONCURRENT_ANSWERS = 3;
+// Prepared answers cover only the first few intents and use at most two gateway calls at once.
+const PREPARED_TOP_QUESTIONS = 3;
+const PREPARED_CONCURRENCY = 2;
+// Streaming deltas redraw the whole state; coalesce them to about 60 ms.
+const STREAM_EMIT_MS = 60;
+// Keeps a free-tier backend awake while the app is open.
+const WARM_UP_INTERVAL_MS = 10 * 60_000;
+
+const AI_COMMANDS = new Set<Command["type"]>([
+  "agentTool",
+  "reviewNote",
+  "clarify",
+  "health",
+  "liveHealth",
+  "answer",
+  "chat",
+  "start",
+  "extractResume",
+  "codeLanguage",
+  "retryTurn",
+]);
 export class Controller {
   state: AppState;
-  private answerAbort?: AbortController;
+  // Every interview answer is its own run; asking another question never cancels an earlier one.
+  private answerRuns = new Map<
+    string,
+    { controller: AbortController; question: string }
+  >();
+  private latestAnswerRun?: string;
   private chatAbort?: AbortController;
   private resumeAbort?: AbortController;
   private previousFloating?: Answer | null;
-  private answerTurnId?: string;
   private chatTurnId?: string;
   private conversationTranscript: Segment[] = [];
   private codingProblem?: ProblemReference;
@@ -138,18 +174,24 @@ export class Controller {
   }
   readonly live: GeminiLiveService;
   readonly answers: GeminiAnswerService;
+  gateway?: GatewayClient;
+  private liveConnector: LiveConnector;
+  private signIn?: {
+    isSignedIn: () => boolean;
+    snapshot: () => GatewaySessionStatus;
+  };
   private detector = new QuestionDetector();
   private record?: SessionRecord;
   private memory: ConversationMemory;
   private sequence = -1;
-  private pendingQuestion: string | null = null;
+  private pendingQuestions: string[] = [];
   readonly service: GeminiTextService;
   readonly knowledge: AgentKnowledge;
   readonly agentModel: AgentModel;
   readonly reviewer: GroundingReviewer;
   readonly tools: AgentDispatcher;
   readonly codeTools: CodeTools;
-  private answerTask?: { question: string; task: Promise<Answer | undefined> };
+  private answerTasks = new Map<string, Promise<Answer | undefined>>();
   private scopeQuestion = "";
   private publishedRevision = -1;
   private codeJob?: CodeJob;
@@ -160,11 +202,43 @@ export class Controller {
     keySource: AppState["keySource"],
     private publish: (state: AppState) => void,
     request: typeof fetch = fetch,
-    private liveConnector: LiveConnector = createSdkConnector(
-      resolve("dist/main/live-worker.cjs"),
-    ),
+    liveConnector?: LiveConnector,
     codeWorker = resolve("dist/main/code-worker.cjs"),
+    gateway?: GatewayConfig | GatewayClient,
   ) {
+    this.gateway =
+      gateway instanceof GatewayClient
+        ? gateway
+        : gateway
+          ? new GatewayClient({
+              ...gateway,
+              fetch: gateway.fetch ?? request,
+            })
+          : undefined;
+    this.liveConnector =
+      liveConnector ??
+      (this.gateway
+        ? createGatewayLiveConnector(this.gateway, {
+            // The transport refreshes the token and re-sends it on the open socket.
+            onAuthExpiring: () => {
+              this.timing("live-auth-expiring");
+              this.emit();
+            },
+            onAuthRefreshFailed: () => {
+              this.timing("live-auth-refresh-failed");
+              this.state.modelNotice =
+                "Live session sign-in could not be renewed. Restart capture if it stops.";
+              this.emit();
+            },
+          })
+        : async () => {
+            throw new GeminiError(
+              "AUTH",
+              "Sign in to AiMagic to use AI features. Direct provider access is disabled.",
+              false,
+              false,
+            );
+          });
     const config = new GeminiConfig();
     const defaults = settingsSchema.parse({
       textModel: config.textModel,
@@ -196,7 +270,7 @@ export class Controller {
     this.state = {
       profile: profileSchema.parse(store.get("profile") ?? {}),
       settings,
-      hasKey: !!key(),
+      hasKey: !!this.gateway || !!key(),
       keySource,
       platform: process.platform,
       capture: "STOPPED",
@@ -222,18 +296,15 @@ export class Controller {
       error: null,
       diagnostics: [],
     };
-    const fallback = (from: string, to: string) => {
-      this.state.modelNotice = `Fallback used: ${from} → ${to}.`;
-      this.emit();
-    };
-    this.service = new GeminiTextService(key, request, fallback);
+    // The gateway picks the model, so there is no client-side model fallback notice.
+    this.service = new GeminiTextService(key, request, undefined, this.gateway);
     this.knowledge = new AgentKnowledge(
       store,
       () => this.state.settings.retainHistory,
       () => this.emit(),
     );
     this.state.agent = this.knowledge.state;
-    this.agentModel = new AgentModel(key, undefined, fallback);
+    this.agentModel = new AgentModel(key, undefined, undefined, this.gateway);
     this.reviewer = new GroundingReviewer(this.agentModel.json);
     this.codeTools = new CodeTools(codeWorker);
     this.tools = new AgentDispatcher(
@@ -248,7 +319,7 @@ export class Controller {
         this.emit();
       },
     );
-    this.live = new GeminiLiveService(liveConnector);
+    this.live = new GeminiLiveService(this.liveConnector);
     this.answers = new GeminiAnswerService(
       key,
       undefined,
@@ -257,11 +328,74 @@ export class Controller {
         this.emit();
       },
       undefined,
-      fallback,
+      undefined,
+      this.gateway,
     );
+    if (this.gateway)
+      this.gateway.onRetry = () => {
+        this.knowledge.state.stage = "AiMagic service is waking up, retrying";
+        this.emit();
+      };
+  }
+  /** Wires the sign-in gate. Without it (tests, tools) the controller behaves as before. */
+  attachSession(session: {
+    isSignedIn: () => boolean;
+    snapshot: () => GatewaySessionStatus;
+  }) {
+    this.signIn = session;
+    this.wasSignedIn = session.isSignedIn();
+    this.syncSession();
+    // App start: wake the backend now, then keep it awake while the app runs.
+    this.warmGateway();
+    if (this.gateway && !this.warmTimer) {
+      this.warmTimer = setInterval(() => this.warmGateway(), WARM_UP_INTERVAL_MS);
+      this.warmTimer.unref?.();
+    }
+  }
+  private warmTimer?: ReturnType<typeof setInterval>;
+  private wasSignedIn = false;
+  // Non-awaited GET /health. Failures are ignored; prepared answers start only after it works.
+  private warmGateway() {
+    const gateway = this.gateway;
+    if (!gateway) return;
+    void gateway.warmUp().then((ok) => {
+      if (ok) void this.prepareAnswers();
+    });
+  }
+  syncSession() {
+    if (!this.signIn) return;
+    this.state.gatewaySession = this.signIn.snapshot();
+    this.state.hasKey = this.signIn.isSignedIn();
+    if (!this.state.hasKey) this.cancelForSignOut();
+    // After sign-in the next call is close, so make sure the backend is awake.
+    if (this.state.hasKey && !this.wasSignedIn) this.warmGateway();
+    this.wasSignedIn = this.state.hasKey;
+    this.emit();
+  }
+  private cancelForSignOut() {
+    this.preparing?.abort();
+    this.cancelAnswer();
+    this.cancelChat();
+    this.tools.cancel();
+    this.live.stop();
+    if (this.state.capture !== "STOPPED")
+      Object.assign(this.state, { capture: "STOPPED", sessionId: null });
+  }
+  private requireSignIn() {
+    if (this.signIn && !this.signIn.isSignedIn())
+      throw new GeminiError("AUTH", "Sign in to AiMagicBackend to use AI features.");
   }
   emit() {
     this.publish(this.state);
+  }
+  private emitTimer?: ReturnType<typeof setTimeout>;
+  // For streaming updates: at most one full-state publish per STREAM_EMIT_MS.
+  private emitThrottled() {
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = undefined;
+      this.emit();
+    }, STREAM_EMIT_MS);
   }
   setFloatingVisible(visible: boolean) {
     this.state.floatingVisible = visible;
@@ -307,21 +441,39 @@ export class Controller {
       error instanceof z.ZodError
         ? "Invalid input. Check the field values and try again."
         : error instanceof Error && error.name === "TimeoutError"
-          ? "Gemini request timed out. Check your connection and retry."
+          ? "AiMagic request timed out. Check your connection and retry."
           : GeminiErrorHandler.message(error);
     this.emit();
     return this.state.error;
   }
+  // Explicit user stop: cancels every in-flight answer.
   cancelAnswer() {
-    if (this.answerTurnId)
-      this.updateFloatingTurn(this.answerTurnId, { status: "cancelled" });
-    this.answerTurnId = undefined;
+    for (const [id, run] of this.answerRuns) {
+      this.updateFloatingTurn(id, { status: "cancelled" });
+      run.controller.abort();
+    }
+    this.answerRuns.clear();
+    this.answerTasks.clear();
+    this.latestAnswerRun = undefined;
     this.state.answerPreview = "";
     this.cancelCodeChecks();
-    this.answerAbort?.abort();
-    this.answerAbort = undefined;
     this.state.answerBusy = false;
-    this.pendingQuestion = null;
+    this.pendingQuestions = [];
+  }
+  // Regenerating a question replaces only the run for that same question.
+  private cancelRunsFor(question: string) {
+    for (const [id, run] of this.answerRuns)
+      if (run.question === question) {
+        this.updateFloatingTurn(id, { status: "cancelled" });
+        run.controller.abort();
+        this.answerRuns.delete(id);
+        if (this.latestAnswerRun === id) this.latestAnswerRun = undefined;
+      }
+    this.answerTasks.delete(question);
+    this.state.answerBusy = this.answerRuns.size > 0;
+  }
+  private isLastTurn(id: string) {
+    return this.state.floatingHistory?.at(-1)?.id === id;
   }
   cancelChat() {
     if (this.chatTurnId)
@@ -392,6 +544,8 @@ export class Controller {
       this.store.set("profile", this.state.profile);
       this.reviewer.clearCache();
       this.knowledge.touch();
+      this.preparedAnswers.clear();
+      void this.prepareAnswers();
     } catch {
       if (!controller.signal.aborted && this.resumeAbort === controller)
         this.state.resumeError =
@@ -408,10 +562,11 @@ export class Controller {
   async start() {
     if (this.state.capture !== "STOPPED" && this.state.capture !== "ERROR")
       throw new GeminiError("BUSY", "An audio session is already active.");
-    if (!this.key())
+    this.requireSignIn();
+    if (!this.gateway && !this.key())
       throw new GeminiError(
         "MISSING_KEY",
-        "Add a Gemini API key in Settings before starting.",
+        "Sign in to AiMagic before starting.",
       );
 
     this.cancelAnswer();
@@ -444,7 +599,7 @@ export class Controller {
       const started = Date.now();
       await this.live.start(
         this.state.settings.liveModel,
-        this.key(),
+        this.key() || (this.gateway ? "gateway" : ""),
         id,
         {
           status: (status) => {
@@ -564,6 +719,105 @@ export class Controller {
     this.tools.cancel();
     this.scopeQuestion = "";
     this.emit();
+  }
+  private readonly preparedAnswers = new PreparedAnswers();
+  private preparing?: AbortController;
+  // Builds grounded answers to the top few questions every interview asks, so they appear
+  // instantly. Off unless the setting is on. Runs only while idle and after the backend warm-up
+  // succeeded, yields to any live question, and discards work if context changes meanwhile.
+  async prepareAnswers() {
+    this.preparing?.abort();
+    const profile = this.state.profile;
+    if (
+      !this.state.settings.prepareAnswers ||
+      (this.signIn && !this.signIn.isSignedIn()) ||
+      (!this.gateway && !this.key()) ||
+      (this.gateway && !this.gateway.isWarm()) ||
+      !(profile.resume || profile.summary || profile.projects) ||
+      this.state.capture === "CAPTURING" ||
+      this.state.answerBusy
+    )
+      return;
+    const controller = new AbortController();
+    this.preparing = controller;
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(300000),
+    ]);
+    const revision = this.knowledge.state.revision;
+    const focused = !!this.state.floatingVisible;
+    const queue = PREPARED_QUESTIONS.slice(0, PREPARED_TOP_QUESTIONS);
+    const worker = async () => {
+      let next: (typeof queue)[number] | undefined;
+      while ((next = queue.shift())) {
+        signal.throwIfAborted();
+        try {
+          const answer = await this.prepareAnswer(next.question, focused, signal);
+          if (answer && revision === this.knowledge.state.revision)
+            this.preparedAnswers.set(next.id, focused, revision, answer);
+        } catch {
+          // One failed question must not stop the rest; it just uses the normal pipeline.
+          signal.throwIfAborted();
+        }
+      }
+    };
+    try {
+      await Promise.all(
+        Array.from({ length: PREPARED_CONCURRENCY }, () => worker()),
+      );
+    } catch {
+      // Cancelled by a live question or a newer build.
+    } finally {
+      if (this.preparing === controller) this.preparing = undefined;
+    }
+  }
+  // Same generate, review and one-repair flow as a live answer, but only a fully clean result is kept.
+  private async prepareAnswer(
+    question: string,
+    focused: boolean,
+    signal: AbortSignal,
+  ): Promise<Answer | undefined> {
+    const model = this.state.settings.textModel;
+    let repair = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const context = JSON.stringify({
+        ...JSON.parse(this.context(question)),
+        ...(focused
+          ? { answerStyle: "Focused bullet points", answerLength: "Short" }
+          : {}),
+      });
+      const answer = await this.answers.answer(
+        model,
+        question,
+        context,
+        (focused ? floatingAnswerPolicy : "") + repair,
+        signal,
+        this.state.settings.responseMode,
+      );
+      const check = () =>
+        this.reviewer.check(model, answer, this.context(question), signal);
+      let review = await check();
+      // A provider hiccup says nothing about the answer; retry the review a couple of times.
+      for (let retry = 0; review.unavailable && retry < 2; retry++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        signal.throwIfAborted();
+        review = await check();
+      }
+      if (review.unavailable) return;
+      if (review.safe && !review.warnings.length) {
+        const finished = this.reviewer.finish(
+          answer,
+          review,
+          this.context(question),
+        );
+        return finished.grounding?.status === "needs-clarification"
+          ? undefined
+          : finished;
+      }
+      repair =
+        "\nRevise the answer using only current evidence. Remove unsupported details; do not infer lack of experience from missing evidence. Do not ask clarification questions; use a conditional approach for missing facts. Check findings: " +
+        review.warnings.join("; ");
+    }
   }
   private context(question: string) {
     const query =
@@ -761,11 +1015,9 @@ export class Controller {
       }
       case "prepare_answer": {
         const args = toolInputs[name].parse(raw);
-        const cancel = () => {
-          if (this.state.question === args.question) this.cancelAnswer();
-        };
-        signal.addEventListener("abort", cancel, { once: true });
-        try {
+        // The Live model abandoning this tool call (for example when the next question arrives)
+        // must not cancel the answer; it still reaches the panel. Stop and Pause cancel explicitly.
+        {
           const already = this.isQuestionAlreadyAnswered(args.question);
           const answer =
             already &&
@@ -818,8 +1070,6 @@ export class Controller {
                 ? "needs-clarification"
                 : "success",
           };
-        } finally {
-          signal.removeEventListener("abort", cancel);
         }
       }
       case "request_clarification": {
@@ -1036,8 +1286,7 @@ export class Controller {
   private beginQuestion(question: string) {
     const normalized = question.toLowerCase().replace(/\s+/g, " ").trim();
     if (this.scopeQuestion !== normalized) {
-      if (this.state.floatingChatBusy) this.cancelChat();
-      this.state.floatingReply = null;
+      if (!this.state.floatingChatBusy) this.state.floatingReply = null;
       this.scopeQuestion = normalized;
       this.knowledge.state.questionId = this.tools.begin();
       this.knowledge.state.clarification = null;
@@ -1045,12 +1294,10 @@ export class Controller {
   }
   async answer(input: unknown): Promise<Answer | undefined> {
     const value = answerRequestSchema.parse(input);
-    if (
-      !value.instruction &&
-      this.answerTask?.question === value.question &&
-      this.state.answerBusy
-    )
-      return this.answerTask.task;
+    const running = value.instruction
+      ? undefined
+      : this.answerTasks.get(value.question);
+    if (running) return running;
     if (
       !value.instruction &&
       !this.state.answerBusy &&
@@ -1059,23 +1306,25 @@ export class Controller {
     ) {
       return this.state.answer;
     }
+    if (value.instruction) this.cancelRunsFor(value.question);
     this.beginQuestion(value.question);
     const task = this.runAnswer(value);
-    this.answerTask = { question: value.question, task };
+    this.answerTasks.set(value.question, task);
+    const forget = () => {
+      if (this.answerTasks.get(value.question) === task)
+        this.answerTasks.delete(value.question);
+    };
+    void task.then(forget, forget);
     return task;
   }
   private async runAnswer(input: unknown): Promise<Answer | undefined> {
     const { question, instruction = "" } = answerRequestSchema.parse(input);
-    this.cancelAnswer();
     const rememberedId = this.memory.begin(question, this.state.sessionId);
-    this.answerTurnId = this.appendFloatingTurn(
-      question,
-      "interview",
-      rememberedId,
-    );
+    this.appendFloatingTurn(question, "interview", rememberedId);
     this.syncMemory();
     const controller = new AbortController();
-    this.answerAbort = controller;
+    this.answerRuns.set(rememberedId, { controller, question });
+    this.latestAnswerRun = rememberedId;
     Object.assign(this.state, {
       answer: null,
       answerPreview: "",
@@ -1087,15 +1336,25 @@ export class Controller {
     const started = Date.now();
     const fast = this.state.settings.responseMode === "fast";
     const focused = !!this.state.floatingVisible;
+    this.preparing?.abort();
+    const prepared = instruction
+      ? undefined
+      : this.preparedAnswers.get(
+          question,
+          focused,
+          this.knowledge.state.revision,
+        );
     this.timing("generation-started");
     this.emit();
+    // The answer shown before its review finished, so a failed review can take it back.
+    let firstShown: Answer | undefined;
     try {
       const signal = AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(115000),
       ]);
-      await this.resolveCodingTask(question, signal);
-      if (this.state.settings.agentEnabled) {
+      if (!prepared) await this.resolveCodingTask(question, signal);
+      if (this.state.settings.agentEnabled && !prepared) {
         this.knowledge.state.stage = "Retrieving evidence and previous context";
         this.emit();
         await Promise.all([
@@ -1120,6 +1379,7 @@ export class Controller {
       signal.throwIfAborted();
       let extra = "";
       if (
+        !prepared &&
         this.state.settings.agentEnabled &&
         this.state.settings.researchEnabled &&
         /\b(latest|current|newest|version|released|deprecated)\b/i.test(
@@ -1143,6 +1403,11 @@ export class Controller {
       let revision = this.knowledge.state.revision;
       let repair = "";
       for (let attempt = 0; attempt < 2; attempt++) {
+        if (prepared) {
+          answer = prepared;
+          this.timing("answer-prepared", started);
+          break;
+        }
         const requestedLanguage = this.codeLanguage(question, instruction);
         const context = JSON.stringify({
           ...JSON.parse(this.context(question)),
@@ -1182,9 +1447,12 @@ export class Controller {
               this.state.settings.responseMode,
               fast && allowsTechnicalPreview(question, context)
                 ? (text) => {
+                    // Streaming text is shown only on the newest turn of the panel.
                     if (
                       controller.signal.aborted ||
-                      this.answerAbort !== controller
+                      this.answerRuns.get(rememberedId)?.controller !==
+                        controller ||
+                      !this.isLastTurn(rememberedId)
                     )
                       return;
                     if (!text) {
@@ -1204,12 +1472,39 @@ export class Controller {
                     if (!this.state.answerPreview)
                       this.timing("answer-preview", started);
                     this.state.answerPreview = text;
-                    this.emit();
+                    this.emitThrottled();
                   }
                 : undefined,
             );
         this.timing("answer-generation", generationStarted);
         signal.throwIfAborted();
+        const wrongLanguage = !!(
+          answer.code &&
+          requestedLanguage &&
+          requestedProgrammingLanguage(answer.language ?? "") !==
+            requestedLanguage
+        );
+        const missingCode =
+          requiresCodeOutput(question) && !answer.code?.trim();
+        const contractIssue =
+          compilerContractIssue(question, answer.code) ??
+          problemContractIssue(
+            requiresCodeOutput(question) ? this.codingProblem : undefined,
+            answer.code,
+          );
+        // Fast mode shows a locally valid answer after one round trip. The review below runs
+        // in the background and the final result replaces it if the review changes anything.
+        if (
+          fast &&
+          !casual &&
+          attempt === 0 &&
+          !wrongLanguage &&
+          !missingCode &&
+          !contractIssue
+        ) {
+          this.showFirstAnswer(rememberedId, controller, answer, started);
+          firstShown = answer;
+        }
         this.knowledge.state.stage = "Checking claims and constraints";
         this.emit();
         const reviewStarted = Date.now();
@@ -1228,20 +1523,6 @@ export class Controller {
               signal,
             );
         this.timing("answer-review", reviewStarted);
-        const wrongLanguage = !!(
-          answer.code &&
-          requestedLanguage &&
-          requestedProgrammingLanguage(answer.language ?? "") !==
-            requestedLanguage
-        );
-        const missingCode =
-          requiresCodeOutput(question) && !answer.code?.trim();
-        const contractIssue =
-          compilerContractIssue(question, answer.code) ??
-          problemContractIssue(
-            requiresCodeOutput(question) ? this.codingProblem : undefined,
-            answer.code,
-          );
         if (contractIssue) {
           review.safe = false;
           review.warnings.push(contractIssue);
@@ -1364,31 +1645,37 @@ export class Controller {
           (answer.clarifyingNotes ?? "") +
           "\nRuntime tests were unavailable or not applicable. This code has not been verified by execution."
         ).trim();
-      if (controller.signal.aborted || this.answerAbort !== controller) return;
-      this.state.answer = answer;
+      if (
+        controller.signal.aborted ||
+        this.answerRuns.get(rememberedId)?.controller !== controller
+      )
+        return;
+      // Every finished answer reaches the panel; shared single-answer state follows the newest question.
       this.updateFloatingTurn(rememberedId, { answer, status: "complete" });
-      this.answerTurnId = undefined;
-      this.state.answerPreview = "";
-      this.publishedRevision = this.knowledge.state.revision;
-      this.knowledge.state.stage =
-        answer.grounding?.status === "needs-clarification"
-          ? "Waiting for clarification"
-          : "Answer ready";
-      if (answer.grounding?.status === "needs-clarification") {
-        this.clarificationTarget = { kind: "answer", question };
-        this.knowledge.state.clarification = {
-          question: answer.answer.slice(0, 2000),
-          reason:
-            answer.grounding.warnings.join(" ").slice(0, 1000) ||
-            "Missing candidate evidence.",
-        };
-      } else {
-        this.knowledge.state.clarification = null;
-        this.clarificationTarget = undefined;
-      }
       this.memory.complete(rememberedId, answer);
       this.syncMemory();
-      this.state.questionState = "ANSWER_READY";
+      if (this.latestAnswerRun === rememberedId) {
+        this.state.answer = answer;
+        this.state.answerPreview = "";
+        this.publishedRevision = this.knowledge.state.revision;
+        this.knowledge.state.stage =
+          answer.grounding?.status === "needs-clarification"
+            ? "Waiting for clarification"
+            : "Answer ready";
+        if (answer.grounding?.status === "needs-clarification") {
+          this.clarificationTarget = { kind: "answer", question };
+          this.knowledge.state.clarification = {
+            question: answer.answer.slice(0, 2000),
+            reason:
+              answer.grounding.warnings.join(" ").slice(0, 1000) ||
+              "Missing candidate evidence.",
+          };
+        } else {
+          this.knowledge.state.clarification = null;
+          this.clarificationTarget = undefined;
+        }
+        this.state.questionState = "ANSWER_READY";
+      }
       if (this.record && this.state.settings.retainHistory) {
         if (!this.record.title && answer.question) {
           const cleanQ = answer.question.trim().replace(/^[\d\s.\-:]+/, "");
@@ -1405,32 +1692,62 @@ export class Controller {
       return answer;
     } catch (error) {
       if (!controller.signal.aborted) {
-        this.state.questionState = "ERROR";
+        if (this.latestAnswerRun === rememberedId)
+          this.state.questionState = "ERROR";
+        // An answer that never passed review is not kept after the review failed.
+        if (firstShown) {
+          if (this.state.answer === firstShown) this.state.answer = null;
+          this.updateFloatingTurn(rememberedId, { answer: null });
+        }
         this.fail(error);
         this.updateFloatingTurn(rememberedId, {
           status: "failed",
           error: this.state.error ?? "Answer preparation failed.",
         });
-        this.answerTurnId = undefined;
       }
     } finally {
-      if (this.answerAbort === controller) {
-        this.state.answerBusy = false;
-        this.answerAbort = undefined;
+      if (this.answerRuns.get(rememberedId)?.controller === controller) {
+        this.answerRuns.delete(rememberedId);
+        this.state.answerBusy = this.answerRuns.size > 0;
+        if (this.state.answerPreview && this.latestAnswerRun === rememberedId)
+          this.state.answerPreview = "";
         this.emit();
-        const pending = this.pendingQuestion;
-        this.pendingQuestion = null;
-        if (
-          pending &&
-          this.state.capture === "CAPTURING" &&
-          !this.isQuestionAlreadyAnswered(pending)
+        // A slot freed up: start the oldest question that was waiting for one.
+        let pending: string | undefined;
+        while (
+          this.answerRuns.size < MAX_CONCURRENT_ANSWERS &&
+          (pending = this.pendingQuestions.shift())
         )
-          void this.answer({ question: pending });
+          if (
+            this.state.capture === "CAPTURING" &&
+            !this.isQuestionAlreadyAnswered(pending)
+          )
+            void this.answer({ question: pending });
       }
     }
   }
+  // Shows an answer before its review finishes. Memory and history are written only by the final result.
+  private showFirstAnswer(
+    id: string,
+    controller: AbortController,
+    answer: Answer,
+    started: number,
+  ) {
+    if (
+      controller.signal.aborted ||
+      this.answerRuns.get(id)?.controller !== controller
+    )
+      return;
+    this.updateFloatingTurn(id, { answer, status: "complete" });
+    if (this.latestAnswerRun === id) {
+      this.state.answer = answer;
+      this.state.answerPreview = "";
+      this.state.questionState = "ANSWER_READY";
+    }
+    this.timing("answer-first-display", started);
+    this.emit();
+  }
   private applyCodeResult(job: CodeJob, result: CodeVerification) {
-    if (this.state.answer !== job.answer) return;
     if (this.knowledge.state.revision !== job.revision)
       result = {
         status: "unavailable",
@@ -1442,7 +1759,8 @@ export class Controller {
         ],
       };
     const updated = { ...job.answer, codeVerification: result };
-    this.state.answer = updated;
+    // The result belongs to its own answer even after a newer question has taken over.
+    if (this.state.answer === job.answer) this.state.answer = updated;
     this.updateFloatingTurn(job.memoryId, { answer: updated });
     this.memory.complete(job.memoryId, updated);
     this.syncMemory();
@@ -1472,6 +1790,8 @@ export class Controller {
     });
   }
   private startCodeChecks(answer: Answer, memoryId: string) {
+    // One check at a time: a newer code answer supersedes an unfinished earlier one.
+    this.cancelCodeChecks();
     const job: CodeJob = {
       controller: new AbortController(),
       answer,
@@ -1611,8 +1931,8 @@ export class Controller {
     this.state.floatingChatBusy = floating;
     if (floating) {
       this.previousFloating = previousFloating ?? this.state.answer;
-      this.cancelAnswer();
-      this.state.questionState = this.state.answer ? "ANSWER_READY" : "IDLE";
+      if (!this.state.answerBusy)
+        this.state.questionState = this.state.answer ? "ANSWER_READY" : "IDLE";
       this.state.floatingReply = chatAnswer(displayQuestion ?? message, "");
     }
     this.state.error = null;
@@ -1945,8 +2265,10 @@ export class Controller {
     );
     if (!question || this.isQuestionAlreadyAnswered(question)) return;
     this.timing("question-confirmed");
-    if (this.state.answerBusy) this.pendingQuestion = question;
-    else void this.answer({ question });
+    if (this.answerRuns.size >= MAX_CONCURRENT_ANSWERS) {
+      if (!this.pendingQuestions.includes(question))
+        this.pendingQuestions = [...this.pendingQuestions, question].slice(-6);
+    } else void this.answer({ question });
   }
   async audio(input: unknown) {
     const { data, sessionId, sequence } = audioSchema.parse(input);
@@ -1966,6 +2288,7 @@ export class Controller {
     return { accepted: await this.live.sendAudio(data) };
   }
   async command(command: Command): Promise<unknown> {
+    if (AI_COMMANDS.has(command.type)) this.requireSignIn();
     switch (command.type) {
       case "agentTool": {
         if (this.state.answerBusy || this.state.chatBusy)
@@ -2057,6 +2380,8 @@ export class Controller {
         this.state.profile = profile;
         this.store.set("profile", this.state.profile);
         this.knowledge.touch();
+        this.preparedAnswers.clear();
+        void this.prepareAnswers();
         break;
       }
       case "extractResume":
@@ -2127,14 +2452,38 @@ export class Controller {
         }
         break;
       }
-      case "saveKey": {
-        break;
-      }
       case "answer":
         this.tools.cancel();
         this.scopeQuestion = "";
         await this.answer(command.value);
         break;
+      case "retryTurn": {
+        const id = z.string().uuid().parse(command.value);
+        const turn = this.state.floatingHistory?.find((t) => t.id === id);
+        if (
+          !turn ||
+          turn.status !== "failed" ||
+          (turn.source !== "interview" && turn.source !== "chat")
+        )
+          throw new Error("Only a failed question can be retried.");
+        if (turn.source === "chat" && this.state.chatBusy)
+          throw new GeminiError(
+            "BUSY",
+            "Wait for the current chat response or cancel it.",
+          );
+        // Replace the failed turn rather than leaving a duplicate behind.
+        this.state.floatingHistory = this.state.floatingHistory?.filter(
+          (t) => t.id !== id,
+        );
+        if (turn.source === "interview") await this.answer({ question: turn.question });
+        else
+          await this.chat({
+            message: turn.question,
+            useContext: true,
+            floating: true,
+          });
+        break;
+      }
       case "cancelAnswer":
         this.tools.cancel();
         this.scopeQuestion = "";
@@ -2230,7 +2579,7 @@ export class Controller {
         try {
           await probe.start(
             this.state.settings.liveModel,
-            this.key(),
+            this.key() || (this.gateway ? "gateway" : ""),
             randomUUID(),
             {
               status: () => {},

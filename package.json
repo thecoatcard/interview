@@ -47,7 +47,6 @@
       "dist/main/resume-worker.cjs",
       "node_modules/pdfjs-dist/**/*",
       "node_modules/@napi-rs/**/*",
-      "dist/main/live-worker.cjs",
       "dist/main/code-worker.cjs",
       "node_modules/quickjs-emscripten/**/*",
       "node_modules/quickjs-emscripten-core/**/*",

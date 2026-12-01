@@ -121,3 +121,91 @@ describe("model fallback", () => {
     expect(blocked).toHaveBeenCalledOnce();
   });
 });
+
+describe("hedged text fallback", () => {
+  const wait = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      signal.addEventListener("abort", () => {
+        clearTimeout(t);
+        reject(signal.reason);
+      });
+    });
+  it("lets the fallback win when the primary is slow, and aborts the primary", async () => {
+    let primarySignal!: AbortSignal;
+    const op = vi.fn(async (model: string, scoped: AbortSignal, a) => {
+      if (model === "primary") {
+        primarySignal = scoped;
+        await wait(5000, scoped);
+        return "slow";
+      }
+      await wait(20, scoped);
+      expect(a.claim()).toBe(true);
+      return "fast";
+    });
+    const notice = vi.fn();
+    await expect(
+      withTextFallback("primary", new AbortController().signal, op, notice, 30),
+    ).resolves.toBe("fast");
+    expect(primarySignal.aborted).toBe(true);
+    expect(notice).toHaveBeenCalledWith("primary", TEXT_FALLBACK_MODEL);
+  });
+  it("does not start the fallback when the primary answers within the hedge delay", async () => {
+    const op = vi.fn(async () => "primary-answer");
+    await expect(
+      withTextFallback("primary", new AbortController().signal, op, () => {}, 200),
+    ).resolves.toBe("primary-answer");
+    expect(op).toHaveBeenCalledOnce();
+  });
+  it("does not announce a fallback when the primary wins the race", async () => {
+    const op = vi.fn(async (model: string, scoped: AbortSignal) => {
+      if (model === "primary") {
+        await wait(60, scoped);
+        return "primary-answer";
+      }
+      await wait(5000, scoped);
+      return "late";
+    });
+    const notice = vi.fn();
+    await expect(
+      withTextFallback("primary", new AbortController().signal, op, notice, 20),
+    ).resolves.toBe("primary-answer");
+    expect(op).toHaveBeenCalledTimes(2);
+    expect(notice).not.toHaveBeenCalled();
+  });
+  it("keeps the primary when it already owns visible output", async () => {
+    const op = vi.fn(async (model: string, scoped: AbortSignal, a) => {
+      expect(model).toBe("primary");
+      expect(a.claim()).toBe(true);
+      await wait(80, scoped);
+      return "streamed";
+    });
+    await expect(
+      withTextFallback("primary", new AbortController().signal, op, () => {}, 20),
+    ).resolves.toBe("streamed");
+    expect(op).toHaveBeenCalledOnce();
+  });
+  it("survives a primary failure while racing and surfaces the hedge result", async () => {
+    const op = vi.fn(async (model: string, scoped: AbortSignal) => {
+      if (model === "primary") {
+        await wait(60, scoped);
+        throw new Error("primary down");
+      }
+      await wait(120, scoped);
+      return "hedge-ok";
+    });
+    await expect(
+      withTextFallback("primary", new AbortController().signal, op, () => {}, 20),
+    ).resolves.toBe("hedge-ok");
+  });
+  it("blocks the loser from claiming output", async () => {
+    const claims: boolean[] = [];
+    const op = vi.fn(async (model: string, scoped: AbortSignal, a) => {
+      await wait(model === "primary" ? 80 : 10, scoped).catch(() => {});
+      claims.push(a.claim());
+      return model;
+    });
+    await withTextFallback("primary", new AbortController().signal, op, () => {}, 20);
+    expect(claims[0]).toBe(true);
+  });
+});

@@ -151,12 +151,12 @@ describe("session orchestration (mocked transport and storage)", () => {
     await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
     expect(c.state.transcripts).toHaveLength(2);
   });
-  it("accepts saveKey command without throwing", async () => {
+  it("rejects the removed saveKey command so no provider key can be stored", async () => {
     await expect(
       c.command({
         type: "saveKey",
         value: { key: "AIzaSyD-dummy-key-123456789012345" },
-      }),
-    ).resolves.toBeUndefined();
+      } as never),
+    ).rejects.toThrow(/Unsupported operation/);
   });
 });

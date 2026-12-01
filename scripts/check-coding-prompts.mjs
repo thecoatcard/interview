@@ -1,3 +1,4 @@
+import { geminiKey } from "./gemini-key.mjs";
 // Real Gemini calls with synthetic questions only. No actual profile database is opened.
 import { build } from "esbuild";
 import { config } from "dotenv";
@@ -28,7 +29,7 @@ const c = new Controller(
     remove: (key) => store.delete(key),
     saveSession: () => {},
   },
-  () => process.env.GEMINI_API_KEY || "",
+  () => geminiKey(),
   "environment",
   () => {},
 );
