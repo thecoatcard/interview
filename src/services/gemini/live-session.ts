@@ -271,7 +271,7 @@ export class GeminiLiveService {
     clearTimeout(this.finalizeTimer);
     this.normalizer?.reset();
     this.events?.gap();
-    const switching = this.model !== LIVE_FALLBACK_MODEL;
+    const switching = error.allowFallback && this.model !== LIVE_FALLBACK_MODEL;
     if (switching) {
       this.model = LIVE_FALLBACK_MODEL;
       this.handle = undefined;

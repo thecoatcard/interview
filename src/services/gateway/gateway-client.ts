@@ -214,14 +214,39 @@ export interface GatewayLiveSessionResponse {
 }
 
 export interface GatewayStatusResponse {
-  status?: string;
-  product?: string;
-  [key: string]: unknown;
+  status: "available" | "unavailable" | (string & {});
+  policy_version: string;
+  product: string;
+  capabilities: { http: boolean; live: boolean };
+}
+
+export interface GatewayOperationLimits {
+  max_session_ms?: number;
+  max_audio_frame_bytes?: number;
+  max_message_bytes?: number;
+  max_frames_per_second?: number;
+  max_input_bytes?: number;
+  max_output_tokens?: number;
+  max_history_turns?: number;
+  max_attachments?: number;
+  max_attachment_bytes?: number;
+  max_texts?: number;
+  dimensions?: number;
+}
+
+export interface GatewayOperationCapability {
+  operation: string;
+  kind: "generate" | "stream" | "embed" | "live" | (string & {});
+  models: string[];
+  tools: string[];
+  enabled: boolean;
+  limits: GatewayOperationLimits;
 }
 
 export interface GatewayModelsResponse {
-  models?: unknown[];
-  [key: string]: unknown;
+  policy_version: string;
+  product: string;
+  operations: GatewayOperationCapability[];
 }
 
 export class GatewayError extends Error {
@@ -1017,6 +1042,8 @@ export class GatewayClient {
     const release = await this.acquire(options?.signal);
     try {
       return await this.generateInner(req, options);
+    } catch (error) {
+      throw await this.describeOutcome(error, options?.signal);
     } finally {
       release();
     }
@@ -1047,7 +1074,10 @@ export class GatewayClient {
       options?.signal,
     );
 
-    const data = (await response.json()) as GatewayGenerateResponse;
+    const data = (await response.json()) as GatewayGenerateResponse & { state?: string };
+    if (data?.request_id && data.state && typeof data.text !== "string") {
+      throw new GatewayError("OUTCOME_UNKNOWN", `Gateway returned request state ${data.state} without answer text.`, { requestId: data.request_id });
+    }
     if (typeof data?.text !== "string") {
       throw new GatewayError(
         "INVALID_RESPONSE",
@@ -1069,6 +1099,8 @@ export class GatewayClient {
     const release = await this.acquire(options?.signal);
     try {
       return await this.streamInner(req, options);
+    } catch (error) {
+      throw await this.describeOutcome(error, options?.signal);
     } finally {
       release();
     }
@@ -1103,6 +1135,13 @@ export class GatewayClient {
         }),
       options?.signal,
     );
+    if (response.headers.get("content-type")?.includes("application/json")) {
+      const data = await response.json();
+      if (data?.request_id && typeof data.state === "string") {
+        throw new GatewayError("OUTCOME_UNKNOWN", `Gateway returned request state ${data.state} without answer text.`, { requestId: data.request_id });
+      }
+      throw new GatewayError("INVALID_RESPONSE", "Gateway returned an unexpected stream response.");
+    }
     if (!response.body) {
       throw new GatewayError(
         "INVALID_RESPONSE",
@@ -1115,46 +1154,79 @@ export class GatewayClient {
     let text = "";
     let usage: GatewayUsage | undefined;
 
-    for await (const evt of decodeGatewaySSE(response.body, options?.signal)) {
-      options?.onEvent?.(evt);
-      if (evt.data.request_id) requestId = evt.data.request_id;
-      if (evt.data.model_used) modelUsed = evt.data.model_used;
-      if (evt.data.usage) usage = evt.data.usage;
+    let completed = false;
+    try {
+      for await (const evt of decodeGatewaySSE(response.body, options?.signal)) {
+        options?.onEvent?.(evt);
+        if (evt.data.request_id) requestId = evt.data.request_id;
+        if (evt.data.model_used) modelUsed = evt.data.model_used;
+        if (evt.data.usage) usage = evt.data.usage;
 
-      if (evt.event === "delta") {
-        const chunk = evt.data.text ?? "";
-        if (chunk) {
-          text += chunk;
-          options?.onDelta?.(chunk, evt);
+        if (evt.event === "delta") {
+          const chunk = evt.data.text ?? "";
+          if (chunk) {
+            text += chunk;
+            options?.onDelta?.(chunk, evt);
+          }
+        } else if (evt.event === "completed") {
+          completed = true;
+          if (!text && typeof evt.data.text === "string") {
+            text = evt.data.text;
+          }
+          break;
+        } else if (evt.event === "error") {
+          const code = evt.data.code ?? "STREAM_ERROR";
+          const outcomeUnknown =
+            code === "OUTCOME_UNKNOWN" ||
+            evt.data.state === "UNKNOWN" ||
+            evt.data.state === "UNRESOLVED";
+          throw new GatewayError(
+            code,
+            evt.data.error ?? "Gateway stream error.",
+            {
+              requestId: evt.data.request_id ?? (requestId || undefined),
+              outcomeUnknown,
+              retryable: false,
+            },
+          );
         }
-      } else if (evt.event === "completed") {
-        if (!text && typeof evt.data.text === "string") {
-          text = evt.data.text;
-        }
-      } else if (evt.event === "error") {
-        const code = evt.data.code ?? "STREAM_ERROR";
-        const outcomeUnknown =
-          code === "OUTCOME_UNKNOWN" ||
-          evt.data.state === "UNKNOWN" ||
-          evt.data.state === "UNRESOLVED";
-        throw new GatewayError(
-          code,
-          evt.data.error ?? "Gateway stream error.",
-          {
-            requestId: evt.data.request_id ?? (requestId || undefined),
-            outcomeUnknown,
-            retryable: false,
-          },
-        );
       }
+    } catch (error) {
+      if (options?.signal?.aborted || error instanceof GatewayError) throw error;
+      throw new GatewayError("OUTCOME_UNKNOWN", "Gateway stream disconnected before completion.", { requestId });
     }
-
+    if (!completed) {
+      throw new GatewayError("OUTCOME_UNKNOWN", "Gateway stream ended before completion.", { requestId });
+    }
     return {
       request_id: requestId,
       model_used: modelUsed,
       text,
       usage,
     };
+  }
+
+  private async describeOutcome(error: unknown, signal?: AbortSignal): Promise<unknown> {
+    if (!(error instanceof GatewayError) || !error.outcomeUnknown || signal?.aborted) return error;
+    const id = error.requestId;
+    if (!id || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return error;
+    const timeout = AbortSignal.timeout(3000);
+    const lookupSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    try {
+      const response = await this.fetchWithAutoRefresh((token) =>
+        this.fetcher(`${this.baseUrl}/v1/ai/requests/${encodeURIComponent(id)}`, {
+          headers: { Authorization: `Bearer ${token}` }, signal: lookupSignal,
+        }), lookupSignal);
+      if (!response.ok) {
+        await response.body?.cancel();
+        return error;
+      }
+      const status = await response.json();
+      if (status?.request_id !== error.requestId || typeof status.state !== "string") return error;
+      return new GatewayError("OUTCOME_UNKNOWN", `Gateway request state: ${status.state}. The answer was unavailable.`, { requestId: error.requestId });
+    } catch {
+      return error;
+    }
   }
 
   async status(signal?: AbortSignal): Promise<GatewayStatusResponse> {

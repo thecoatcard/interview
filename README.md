@@ -44,7 +44,7 @@ Electron + React + TypeScript interview practice assistant with **Gemini Live fo
 
 ## Run
 
-Requirements: Node.js 24 LTS, npm, and a Gemini API key with access to the selected models. Windows 10/11 is the implemented system-loopback platform. macOS/Linux system-audio adapters are not implemented; microphone input exists but has not been verified on those platforms.
+Requirements: Node.js 24 LTS, npm, and an AiMagic account for hosted AI features. Windows 10/11 is the implemented system-loopback platform. macOS/Linux system-audio adapters are not implemented; microphone input exists but has not been verified on those platforms.
 
 ```powershell
 npm ci
@@ -64,17 +64,11 @@ The unpacked app and NSIS installer go to `release/`. The installer is unsigned;
 
 ## Credentials and models
 
-Copy `.env.example` to `.env` and set `GEMINI_API_KEYS` (one key, or several separated by commas), or paste a key directly in Settings → Connection and save it. The main process encrypts the key with Electron safeStorage (Windows DPAPI / macOS Keychain / libsecret). The key is never stored in plaintext and the UI never receives the decrypted value. Environment credentials take precedence; restart after changing environment configuration. With several keys, requests rotate through them so their quotas add up; a key that is rate limited (429) rests for one minute and a rejected key (invalid, expired or denied) for fifteen, while the others keep serving. The old single `GEMINI_API_KEY` is still read when `GEMINI_API_KEYS` is not set.
+Sign in with your email and one-time code. The main process exchanges the login token for an Interview installation session and stores the session with Electron safeStorage. The backend selects provider credentials and model aliases for this installation.
 
-| Variable            | Default                 | Usage                               |
-| ------------------- | ----------------------- | ----------------------------------- |
-| `GEMINI_API_KEYS`   | empty                   | One or more comma-separated keys    |
-| `GEMINI_TEXT_MODEL` | `gemini-3.5-flash-lite` | REST chat and SDK answer generation |
-| `GEMINI_LIVE_MODEL` | `gemini-3.8-live`       | Persistent Live audio session       |
+For local or staging work, set `AIMAGIC_GATEWAY_URL` before launch. The default is `https://aimagicbackend.onrender.com`. Remote gateways require HTTPS. Loopback development servers can use HTTP.
 
-Saved Settings override primary model defaults. Older clip-based settings migrate to the new Live default; the old `GEMINI_AUDIO_MODEL` variable is no longer used. Automatic fallback is shown in the workspace. Live failures report missing access, authentication/permission failures, rate limits or network problems using controlled messages without raw provider bodies or secrets.
-
-Settings provides **Test REST chat** and **Test Live connection**. Each makes a real, potentially billable request; the Live test completes setup and closes without recording devices. A saved key alone is not proof of connectivity. OS-encrypted storage cannot protect credentials from an attacker running as the same user or a compromised desktop process. Secure import is refused when OS encryption is unavailable; use an environment variable instead.
+**Test chat connection** in Settings checks product availability, reads enabled operations, and sends a small text request. **Test Live connection** opens and closes a session without recording device audio. Both probes can incur provider usage. The Usage page shows measured tokens, missing counts, and recent requests.
 
 ## Actual AI pipeline
 
@@ -146,7 +140,7 @@ Capture starts only when the user clicks Start capture. The app automatically gr
 
 Raw audio stays in memory and is not intentionally saved. History retention is **off by default**. When enabled, questions, answers and transcripts are saved locally. Disabling retention does not remove existing history; use History → Clear all history. Delete saved profiles/resume text from Profile. The full manual chat view is memory-only; with retention enabled, up to six shortened contextual follow-up messages are saved with the remembered question.
 
-SQLite is stored in Electron's per-user `userData/copilot.db` directory (normally `%APPDATA%/interview-copilot/` on Windows). Profiles/history are **plaintext local data**; the API key is OS-encrypted. Writes use a temporary file and atomic rename, with SQLite secure deletion enabled. Interrupted sessions stay marked interrupted; capture never resumes automatically after app restart. The current UI transcript is bounded to 40 segments; session history retains at most 2,000 transcript segments and displays the newest 100 sessions.
+SQLite is stored in Electron's per-user `userData/copilot.db` directory (normally `%APPDATA%/interview-copilot/` on Windows). Profiles/history are **plaintext local data**; installation credentials are OS-encrypted. Writes use a temporary file and atomic rename, with SQLite secure deletion enabled. Interrupted sessions stay marked interrupted; capture never resumes automatically after app restart. The current UI transcript is bounded to 40 segments; session history retains at most 2,000 transcript segments and displays the newest 100 sessions.
 
 Streamed audio, selected profile excerpts and messages are processed by Google Gemini under its [API terms](https://ai.google.dev/gemini-api/terms) and [data policies](https://ai.google.dev/gemini-api/docs/usage-policies). Diagnostics contain timings/state only, without keys, raw audio or private transcripts. Resumption handles are not logged or persisted.
 
@@ -163,14 +157,15 @@ npm run test:e2e
 
 Unit/integration/component tests mock the Live transport, SDK answer calls and REST chat requests. They cover modality/model selection, interim/final normalization, input/output separation, question deduplication, session lifecycle, SDK schema validation, cancellation, safe resumption, bounded reconnects, invalid input and SQLite persistence. AudioWorklet tests verify real 100 ms chunking, channel mixing, silence and buffer resets.
 
-The default Electron suite verifies startup, navigation, missing-key errors, persistence after restart and floating controls with isolated temporary user data. Real Live microphone-lifecycle testing is **opt-in** and uses a synthetic silent MediaStream rather than any physical microphone:
+The default Electron suite verifies startup, navigation, authenticated rate-limit errors, persistence after restart and floating controls with isolated temporary user data. Real Live microphone-lifecycle testing is **opt-in** and uses a synthetic silent MediaStream rather than any physical microphone:
 
 ```powershell
 $env:COPILOT_LIVE_E2E='1'
+# Configure AIMAGIC_GATEWAY_URL and COPILOT_E2E_EMAIL for a staging account.
 npm run test:e2e
 ```
 
-With a configured key, the opt-in test establishes an actual Live connection, starts the real AudioWorklet, checks Pause/Resume and verifies the synthetic track is ended on Stop. Without the flag, it is skipped so ordinary tests do not incur API charges. Screenshots go to `test-results/`.
+Complete OTP sign-in in the test window, or supply `COPILOT_E2E_OTP` for a staging gateway with a controlled OTP fixture. For an isolated loopback backend, `COPILOT_E2E_LOCAL_MAILBOX` can point to a test mail directory. The mail adapter must write each six-digit code to `<recipient>.otp`. Tests create a unique synthetic recipient per fresh sign-in and consume only its file. The opt-in test establishes an actual Live connection, starts the real AudioWorklet, checks Pause/Resume and verifies the synthetic track is ended on Stop. Without the flag, it is skipped so ordinary tests do not incur API charges. Screenshots go to `test-results/`.
 
 Explicit, small, billable API checks:
 

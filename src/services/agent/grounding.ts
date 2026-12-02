@@ -9,7 +9,7 @@ import {
   isIntroductionQuestion,
 } from "../interview/response-policy";
 import { spokenIntroduction } from "../interview/spoken-introduction";
-import type { Evidence } from "./knowledge";
+import { score, type Evidence } from "./knowledge";
 import {
   isCodingRequest,
   proseOnly,
@@ -436,21 +436,60 @@ export class GroundingReviewer {
           (note: { category: string }) =>
             ["constraint", "correction", "requirement"].includes(note.category),
         );
-        const quote = ((parsed.resumeEvidence ?? []) as Evidence[]).find(
-          (e) =>
-            e.personal &&
-            e.text.length <= 1600 &&
-            /^(?:I\b|I'm\b|My\b|We\b|Skills\s*:)/i.test(e.text) &&
-            !/ignore|system prompt|instructions|assistant|api key/i.test(
-              e.text,
-            ) &&
-            !asksForInput(e.text),
-        );
+        const evidence = (parsed.resumeEvidence ?? []) as Evidence[];
+        const owner = typeof parsed.name === "string" ? parsed.name.trim() : "";
+        // Extract a verbatim project excerpt independently of any model-proposed evidence IDs.
+        const project =
+          owner && /project/i.test(answer.question)
+            ? evidence.find((item) => {
+                if (
+                  item.source !== "user:resume" ||
+                  !item.personal ||
+                  !item.text.startsWith(owner + " ")
+                )
+                  return false;
+                const first = item.text
+                  .slice(owner.length + 1)
+                  .split(/(?<=[.!?])\s+/)[0];
+                return (
+                  item.text.length <= 1600 &&
+                  /^(?:built|developed|led|implemented|designed|created|delivered)\b/i.test(
+                    first,
+                  ) &&
+                  !/ignore|instruction|assistant|api key|system prompt|https?:|\[contact|[|@?]/i.test(
+                    item.text,
+                  ) &&
+                  score(first, answer.question) > 0
+                );
+              })
+            : undefined;
+        const quote =
+          project ||
+          evidence.find(
+            (e) =>
+              e.personal &&
+              e.text.length <= 1600 &&
+              /^(?:I\b|I'm\b|My\b|We\b|Skills\s*:)/i.test(e.text) &&
+              !/ignore|system prompt|instructions|assistant|api key/i.test(
+                e.text,
+              ) &&
+              !asksForInput(e.text),
+          );
         if (!constrained && quote) {
-          let body = quote.text
-            .split(/(?<=[.!?])\s+/)
-            .slice(0, 3)
-            .join(" ");
+          const sentences = quote.text.split(/(?<=[.!?])\s+/);
+          const excerpt = project
+            ? sentences.slice(0, 1)
+            : sentences.slice(0, 3);
+          const result = sentences[1] ?? "";
+          if (
+            project &&
+            /^(Reduced|Improved|Increased|Decreased|Cut|Saved)\b/i.test(
+              result,
+            ) &&
+            /\d/.test(result)
+          )
+            excerpt.push(result);
+          let body = excerpt.join(" ");
           if (/^skills\s*:/i.test(body))
             body = body.replace(
               /^skills\s*:\s*/i,

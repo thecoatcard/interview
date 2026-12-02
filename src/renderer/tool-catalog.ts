@@ -129,7 +129,7 @@ export function toolUnavailable(
     return "Wait for the current response or cancel it before running a tool.";
   const mode = toolCatalog.find((t) => t.name === name)?.mode;
   if ((mode === "model" || mode === "research") && !state.hasKey)
-    return "Add a Gemini API key in Settings → Connection.";
+    return "Sign in to AiMagic to use this tool.";
   if (mode === "research" && !state.settings.researchEnabled)
     return "Enable official-document research in Settings → Answer behavior.";
   if (mode === "execution" && !state.settings.codeExecutionEnabled)

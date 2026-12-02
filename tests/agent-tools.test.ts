@@ -283,6 +283,18 @@ describe("independent claim review", () => {
       },
     ],
   });
+  it("can answer a documented project question with an exact owner-attributed resume excerpt", () => {
+    const service = new GroundingReviewer(vi.fn() as JsonRequest);
+    const question = "Briefly describe my documented Spring Boot project and its measured result.";
+    const text = "Alex Example built Spring Boot APIs at Example Labs. Reduced query latency by 35%. Skills: Java, SQL, Redis.";
+    const review = { personal: true, safe: false, warnings: ["Unverified generated claim."], evidenceIds: [], clarification: null };
+    const item = { id: "source-id", source: "user:resume", text, personal: true };
+    const saved = (name: string) => JSON.stringify({ name, resumeEvidence: [item] });
+    const answer = service.finish({ ...proposed, question }, review, saved("Alex Example"));
+    expect(answer.answer).toBe("Alex Example built Spring Boot APIs at Example Labs. Reduced query latency by 35%.");
+    expect(answer.grounding?.evidenceIds).toEqual(["source-id"]);
+    expect(() => service.finish({ ...proposed, question }, review, saved("Different Candidate"))).toThrow(/could not be grounded/);
+  });
   it("rejects invented source IDs and quotes even when the reviewer says safe", async () => {
     const json = vi
       .fn()

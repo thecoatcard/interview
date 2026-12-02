@@ -59,11 +59,11 @@ describe("floating chat and resume memory", () => {
         "For that earlier Kafka event-ingestion scenario, explain the design in Java 21.",
       floating: true,
     });
-    expect(rest.mock.calls[0][2]).toContain("ordering by account");
-    expect(rest.mock.calls[0][2]).toContain(
+    expect(rest.mock.calls[0][1][0].text).toContain("ordering by account");
+    expect(rest.mock.calls[0][1][0].text).toContain(
       "replacing the earlier Java 17 requirement",
     );
-    expect(rest.mock.calls[0][2]).toContain("currentConversation");
+    expect(rest.mock.calls[0][1][0].text).toContain("currentConversation");
   });
   it("preserves all interview and chat turns beyond the bounded model memory until explicitly cleared", async () => {
     const { c } = fixture();
@@ -200,7 +200,7 @@ describe("floating chat and resume memory", () => {
     expect(c.state.floatingReply?.language).toBe("python");
     expect(c.state.settings.defaultCodeLanguage).toBe("TypeScript");
     await c.chat({ message: "What does it do?", floating: true });
-    expect(rest.mock.calls[2][2]).toContain("def add");
+    expect(rest.mock.calls[2][1][0].text).toContain("def add");
     expect(sdk).not.toHaveBeenCalled();
     expect(c.state.conversationContext.followUps.at(-1)?.text).toContain(
       "adds two values",

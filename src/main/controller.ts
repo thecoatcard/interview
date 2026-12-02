@@ -239,7 +239,7 @@ export class Controller {
               false,
             );
           });
-    const config = new GeminiConfig();
+    const config = new GeminiConfig(this.gateway ? {} : undefined);
     const defaults = settingsSchema.parse({
       textModel: config.textModel,
       liveModel: config.liveModel,
@@ -249,6 +249,7 @@ export class Controller {
       defaultCodeLanguage: profileSchema.parse(store.get("profile") ?? {})
         .programmingLanguage,
       ...store.get<Record<string, unknown>>("settings"),
+      ...(this.gateway && { textModel: defaults.textModel, liveModel: defaults.liveModel }),
     });
     this.memory = new ConversationMemory(store, settings.retainHistory);
     const remembered = this.memory.snapshot().exchanges.at(-1);
@@ -549,7 +550,7 @@ export class Controller {
     } catch {
       if (!controller.signal.aborted && this.resumeAbort === controller)
         this.state.resumeError =
-          "Resume text was saved, but AI extraction did not finish. Check your API key/connection and retry extraction.";
+          "Resume text was saved. Check your AiMagic connection and retry extraction.";
     } finally {
       if (this.resumeAbort === controller) {
         this.state.resumeBusy = false;
@@ -586,6 +587,7 @@ export class Controller {
     Object.assign(this.state, {
       sessionId: id,
       capture: "STARTING",
+      audioWarning: null,
       transcripts: [],
       answer: null,
       question: "",
@@ -611,7 +613,7 @@ export class Controller {
           model: (model) => {
             if (this.state.sessionId === id) {
               this.state.activeLiveModel = model;
-              if (model !== this.state.settings.liveModel)
+              if (!this.gateway && model !== this.state.settings.liveModel)
                 this.state.modelNotice = "Live fallback active: " + model;
               this.emit();
             }
@@ -704,6 +706,7 @@ export class Controller {
     this.record = undefined;
     Object.assign(this.state, {
       capture: "STOPPED",
+      audioWarning: null,
       sessionId: null,
       questionState: "IDLE",
     });
@@ -714,6 +717,7 @@ export class Controller {
     if (!["CAPTURING", "PAUSED"].includes(this.state.capture)) return;
     this.state.capture =
       this.state.capture === "PAUSED" ? "CAPTURING" : "PAUSED";
+    this.state.audioWarning = null;
     this.live.endAudio();
     this.cancelAnswer();
     this.tools.cancel();
@@ -1968,27 +1972,36 @@ export class Controller {
         "\nUse " +
         (codeLanguage ?? this.codeLanguage(message)) +
         " as the default code language only when the current request and applicable conversation constraints do not specify a language.\n" +
-        (useContext && previousFloating?.answer
-          ? "\nLatest floating response (conversation only, never personal evidence):\n" +
-            JSON.stringify(previousFloating)
-          : "") +
-        "\nInterview reference context:\n" +
-        context +
-        (this.codingProblem &&
-        (isCodingRequest(message) || isCodeDiagnostic(message))
-          ? "\nVerified public problem reference:\n" +
-            JSON.stringify(this.codingProblem)
-          : "") +
-        (compilerContract(message)
-          ? "\nRequired compiler/driver contract:\n" +
-            JSON.stringify(compilerContract(message))
-          : "");
+        "The initial reference record is background data. Answer the latest user message and apply any supplied compiler contract.";
+      const messagesWithReference = (
+        referenceContext: string,
+        reviewWarnings?: string[],
+      ) => [
+        {
+          role: "user" as const,
+          text:
+            "Interview reference data:\n" +
+            JSON.stringify({
+              context: JSON.parse(referenceContext),
+              previousResponse: useContext ? previousFloating : undefined,
+              publicProblem:
+                this.codingProblem &&
+                (isCodingRequest(message) || isCodeDiagnostic(message))
+                  ? this.codingProblem
+                  : undefined,
+              compilerContract: compilerContract(message),
+              reviewWarnings,
+            }),
+        },
+        ...messages,
+      ];
+      const promptMessages = messagesWithReference(context);
       const chatStarted = Date.now();
       let reply =
         casual ??
         (await this.service.chat(
           this.state.settings.textModel,
-          messages,
+          promptMessages,
           system,
           signal,
           () => {},
@@ -2007,7 +2020,7 @@ export class Controller {
       ) {
         reply = await this.service.chat(
           this.state.settings.textModel,
-          messages,
+          promptMessages,
           system +
             "\nOUTPUT REPAIR: The requested implementation is missing. Return the full working solution in a language-tagged fenced code block. Do not return a plan, verification disclaimer or personal-history answer.",
           signal,
@@ -2040,7 +2053,7 @@ export class Controller {
         if (!correctLanguage(reply)) {
           reply = await this.service.chat(
             this.state.settings.textModel,
-            messages,
+            promptMessages,
             system +
               `\nYour previous draft did not contain one complete fenced ${requiredCodeLanguage} code block. Return the corrected solution with exactly one fenced code block tagged with that language.`,
             signal,
@@ -2126,12 +2139,9 @@ export class Controller {
       ) {
         reply = await this.service.chat(
           this.state.settings.textModel,
-          messages,
+          messagesWithReference(useContext ? this.context(message) : "{}", review.warnings),
           system +
-            "\nIndependent review found: " +
-            review.warnings.join("; ") +
-            ". Remove unsupported claims and false denials. For coding requests, return the corrected full implementation. For personal questions, choose a relevant documented project automatically and omit unsupported details. Do not ask a question.\nLatest reference context:\n" +
-            (useContext ? this.context(message) : "{}"),
+            "\nAddress the independent review warnings in the reference record. Remove unsupported claims and false denials. For coding requests, return the corrected full implementation. For personal questions, choose a relevant documented project automatically and omit unsupported details. Do not ask a question.",
           signal,
           () => {},
         );
@@ -2429,7 +2439,9 @@ export class Controller {
         break;
       }
       case "settings": {
-        const settings = settingsSchema.parse(command.value);
+        const settings = settingsSchema.parse(this.gateway && command.value && typeof command.value === "object"
+          ? { ...command.value, textModel: this.state.settings.textModel, liveModel: this.state.settings.liveModel }
+          : command.value);
         requireRestModel(settings.textModel);
         if (!settings.liveModel.includes("live"))
           throw new GeminiError(
@@ -2528,6 +2540,12 @@ export class Controller {
         else this.timing("capture-started");
         break;
       }
+      case "audioWarning": {
+        const warning = z.string().max(300).nullable().parse(command.value);
+        if (!this.state.sessionId) break;
+        this.state.audioWarning = warning;
+        break;
+      }
       case "audio":
         return this.audio(command.value);
       case "history":
@@ -2598,13 +2616,23 @@ export class Controller {
       }
       case "health": {
         const start = Date.now();
+        if (this.gateway) {
+          const signal = AbortSignal.timeout(15000);
+          const [status, capabilities] = await Promise.all([
+            this.gateway.status(signal), this.gateway.models(signal),
+          ]);
+          if (status.product !== "interview" || !status.capabilities?.http ||
+              capabilities.product !== "interview" || !capabilities.operations?.some(
+                (entry) => entry.operation === "interview_chat" && entry.enabled,
+              )) throw new GeminiError("PERMISSION", "Interview chat is unavailable for this installation.", false, false);
+        }
         const result = await new GeminiHealthCheck(this.service).test(
           this.state.settings.textModel,
           new AbortController().signal,
         );
         this.timing("rest-connectivity-verified", start);
         this.emit();
-        return result;
+        return this.gateway ? "Interview chat verified through AiMagic." : result;
       }
       default:
         throw new GeminiError("INVALID_RESPONSE", "Unsupported operation.");

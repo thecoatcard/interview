@@ -79,6 +79,22 @@
   color: #fca5a5;
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.2);
 }
+.floating .float-status-pill.starting,
+.floating .float-status-pill.silent {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+}
+.floating .float-status-pill.paused {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+.floating .float-status-pill.error {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.42);
+  color: #fecaca;
+}
 .floating .title-drag .status-dot {
   margin: 0;
   width: 7px;
@@ -90,6 +106,30 @@
   background: #ef4444;
   box-shadow: 0 0 8px #ef4444;
   animation: recording-pulse 1.4s ease-in-out infinite;
+}
+.floating .title-drag .status-dot.starting {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+  animation: recording-pulse 1s ease-in-out infinite;
+}
+.floating .title-drag .status-dot.silent {
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.55);
+}
+.floating .title-drag .status-dot.paused {
+  background: #94a3b8;
+  box-shadow: none;
+  animation: none;
+}
+.floating .title-drag .status-dot.error {
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.65);
+  animation: none;
+}
+.floating .audio-warning-banner {
+  margin: 6px 14px 2px;
+  padding: 6px 10px;
+  font-size: 11px;
 }
 @keyframes recording-pulse {
   0%, 100% { transform: scale(0.9); opacity: 0.7; }

@@ -4,7 +4,6 @@
     "Overview": [],
     "Interview": [],
     "Manual chat": [],
-    "AI Tutor": [],
     "Profile": [],
     "Agent tools": [],
     "History": [],
@@ -12,8 +11,8 @@
   },
   "idleFrames": {
     "sampleCount": 59,
-    "medianMs": 16.699999999999818,
-    "p95Ms": 16.899999999999636,
+    "medianMs": 17.600000000000364,
+    "p95Ms": 18.199999999999818,
     "note": "One local synthetic idle-frame sample; not a universal frame-rate guarantee or an AI latency benchmark."
   }
 }

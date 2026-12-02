@@ -297,6 +297,24 @@ describe("persistent Live service (mocked SDK transport)", () => {
       vi.useRealTimers();
     }
   });
+  it("does not reconnect or switch models on non-retryable no-fallback gateway errors", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      await f.live.start("gemini-3.8-live", "gateway", "session", f.received);
+      f.callbacks().model?.("live_voice");
+      f.callbacks().closed(
+        new GeminiError("AUTH", "Session expired. Sign in again.", false, false),
+      );
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(f.connector).toHaveBeenCalledTimes(1);
+      expect(f.received.status).toHaveBeenLastCalledWith("ERROR");
+      expect(f.received.error).toHaveBeenCalledTimes(1);
+      f.live.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("closes a connection whose handshake finishes after cancellation", async () => {
     let finish!: (connection: LiveConnection) => void;
     const f = fixture();

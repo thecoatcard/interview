@@ -258,6 +258,7 @@ export type AppState = {
   keySource: "environment" | "encrypted" | "none";
   platform: string;
   capture: CaptureStatus;
+  audioWarning?: string | null;
   liveStatus:
     "DISCONNECTED" | "CONNECTING" | "CONNECTED" | "RECONNECTING" | "ERROR";
   liveOutputText: string;
@@ -307,6 +308,7 @@ export type Command =
   | { type: "clearContext" }
   | { type: "start" }
   | { type: "captureStatus"; value: CaptureStatus }
+  | { type: "audioWarning"; value: string | null }
   | { type: "stop" }
   | { type: "pause" }
   | { type: "audio"; value: z.infer<typeof audioSchema> }

@@ -4,7 +4,6 @@ export const OverviewPage = memo(function OverviewPage({
   name,
   role,
   hasKey,
-  textModel,
   retainHistory,
   sessions,
   onNavigate,
@@ -12,7 +11,6 @@ export const OverviewPage = memo(function OverviewPage({
   name: string;
   role: string;
   hasKey: boolean;
-  textModel: string;
   retainHistory: boolean;
   sessions: number;
   onNavigate: (page: Page) => void;
@@ -60,9 +58,9 @@ export const OverviewPage = memo(function OverviewPage({
           <span>{name || "Personalize your next answer"} ↗</span>
         </button>
         <button className="card stat" onClick={() => onNavigate("Settings")}>
-          <span className="muted">Gemini connection</span>
-          <strong>{hasKey ? "Key configured" : "Setup needed"}</strong>
-          <span>{textModel} ↗</span>
+          <span className="muted">AiMagic connection</span>
+          <strong>{hasKey ? "Signed in" : "Sign-in required"}</strong>
+          <span>Connection settings ↗</span>
         </button>
         <button className="card stat" onClick={() => onNavigate("History")}>
           <span className="muted">Session history</span>
@@ -116,10 +114,9 @@ export const OverviewPage = memo(function OverviewPage({
             onKeyDown={(e) => handleKeyNavigate(e, "Settings")}
           >
             <span>02</span>
-            <h3>Connect Gemini</h3>
+            <h3>Test your connection</h3>
             <p>
-              Import a key securely. Test Live and chat connectivity in
-              Settings.
+              Check Live audio and chat from Connection settings.
             </p>
             <span
               className="accent-link"

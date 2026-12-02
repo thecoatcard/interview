@@ -6,7 +6,7 @@ import type {
   GatewaySessionStatus,
 } from "../shared/contracts";
 
-const fmt = (n: number | undefined) => (n ?? 0).toLocaleString();
+const fmt = (n: number | undefined) => n?.toLocaleString() ?? "Unavailable";
 const tokens = (bucket: GatewayUsageBucket) => ({
   input: bucket.counters.input_tokens,
   output: bucket.counters.output_tokens,

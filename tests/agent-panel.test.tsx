@@ -58,7 +58,7 @@ describe("operational agent workspace", () => {
     ).toBeUndefined();
     expect(
       toolUnavailable("evaluate_options", state({ hasKey: false })),
-    ).toMatch(/API key/);
+    ).toMatch(/Sign in to AiMagic/);
     expect(
       toolUnavailable(
         "run_code_tests",

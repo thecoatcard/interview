@@ -48,6 +48,28 @@ const pages: [Page, string][] = [
   ["Usage", "◔"],
   ["Settings", "⚙"],
 ];
+
+function formatCaptureError(error: unknown): string {
+  const name =
+    error instanceof Error
+      ? error.name
+      : (error as { name?: string } | null)?.name;
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Microphone permission was denied. Allow access in system settings and try again.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No microphone was found. Connect a microphone and try again.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "Microphone is busy or unavailable. Close other apps using it and try again.";
+  }
+  if (name === "OverconstrainedError") {
+    return "Selected microphone is unavailable. Switch to System default and try again.";
+  }
+  return error instanceof Error && error.message
+    ? error.message
+    : "Audio capture permission was denied.";
+}
 export function App() {
   const isFloating = location.hash === "#floating";
   const [state, setState] = useState<AppState>();
@@ -67,6 +89,8 @@ export function App() {
   const [history, setHistory] = useState<SessionRecord[]>([]);
   const [chosenHistory, setChosenHistory] = useState<string>();
   const audio = useRef<AudioCapture | null>(null);
+  const startRef = useRef<(() => Promise<void>) | null>(null);
+  const [audioLevel, setAudioLevel] = useState(0);
   const chatEnd = useRef<HTMLDivElement>(null);
   const chatViewport = useRef<HTMLDivElement>(null);
   const mainViewport = useRef<HTMLElement>(null);
@@ -150,10 +174,14 @@ export function App() {
       stateRef.current = next;
       setState(next);
       if (!isFloating) {
-        if (s.capture === "STOPPED" || s.capture === "ERROR")
+        if (s.capture === "STOPPED" || s.capture === "ERROR") {
           audio.current?.stop();
-        if (s.capture === "PAUSED" || s.capture === "CAPTURING")
+          setAudioLevel(0);
+        }
+        if (s.capture === "PAUSED" || s.capture === "CAPTURING") {
           audio.current?.pause(s.capture === "PAUSED");
+          if (s.capture === "PAUSED") setAudioLevel(0);
+        }
       }
     };
     const off = window.copilot.onState((s) => {
@@ -172,6 +200,7 @@ export function App() {
       );
     const offAction = window.copilot.onAction((action) => {
       if (action === "chat") setPage("Manual chat");
+      if (action === "start" && !isFloating) void startRef.current?.();
     });
     return () => {
       active = false;
@@ -311,6 +340,20 @@ export function App() {
         flash(
           "Live transport is busy. An audio chunk was dropped to keep latency bounded.",
         ),
+      {
+        onLevel: (level) => {
+          if (stateRef.current?.sessionId === id) setAudioLevel(level);
+        },
+        onSilenceChange: (silent, reason) => {
+          if (stateRef.current?.sessionId !== id) return;
+          void send({
+            type: "audioWarning",
+            value: silent
+              ? (reason ?? "No microphone audio detected.")
+              : null,
+          });
+        },
+      },
     );
     audio.current = capture;
     try {
@@ -320,15 +363,13 @@ export function App() {
       else capture.stop();
     } catch (error) {
       capture.stop();
+      setAudioLevel(0);
       if (stateRef.current?.sessionId !== id) return;
-      setLocalError(
-        error instanceof Error
-          ? error.message
-          : "Audio capture permission was denied.",
-      );
+      setLocalError(formatCaptureError(error));
       await send({ type: "stop" });
     }
   };
+  startRef.current = start;
   const submitQuestion = (event: FormEvent) => {
     event.preventDefault();
     setLocalError("");
@@ -363,6 +404,56 @@ export function App() {
       });
   };
   const active = !["STOPPED", "ERROR"].includes(state.capture);
+  const capturePhase:
+    | "idle"
+    | "starting"
+    | "recording"
+    | "paused"
+    | "silent"
+    | "error" =
+    state.capture === "ERROR" || state.liveStatus === "ERROR"
+      ? "error"
+      : state.capture === "PAUSED"
+        ? "paused"
+        : state.capture === "STARTING" ||
+            (state.capture === "CAPTURING" &&
+              (state.liveStatus === "CONNECTING" ||
+                state.liveStatus === "RECONNECTING"))
+          ? "starting"
+          : state.capture === "CAPTURING"
+            ? state.audioWarning
+              ? "silent"
+              : "recording"
+            : "idle";
+  const phaseClass = capturePhase === "idle" ? "" : capturePhase;
+  const floatingStatusLabel =
+    capturePhase === "recording"
+      ? "Listening"
+      : capturePhase === "silent"
+        ? "No mic audio"
+        : capturePhase === "paused"
+          ? "Paused"
+          : capturePhase === "starting"
+            ? state.liveStatus === "RECONNECTING"
+              ? "Reconnecting…"
+              : "Starting…"
+            : capturePhase === "error"
+              ? "Error"
+              : "Copilot";
+  const toolbarStatusLabel =
+    capturePhase === "recording"
+      ? "Listening"
+      : capturePhase === "silent"
+        ? "No mic audio"
+        : capturePhase === "paused"
+          ? "Paused"
+          : capturePhase === "starting"
+            ? state.liveStatus === "RECONNECTING"
+              ? "Reconnecting…"
+              : "Starting…"
+            : capturePhase === "error"
+              ? "Error"
+              : "Stopped";
   const error = localError || state.error;
   const titlebar = (
     <header className="titlebar">
@@ -384,21 +475,13 @@ export function App() {
       )}
       <span className="title-drag">
         {isFloating ? (
-          <span className={`float-status-pill ${active ? "recording" : ""}`}>
+          <span className={`float-status-pill ${phaseClass}`}>
             <span
-              className={`status-dot ${active ? "recording" : ""}`}
-              aria-label={`Capture ${state.capture.toLowerCase()}`}
-              title={`Capture ${state.capture.toLowerCase()}`}
+              className={`status-dot ${phaseClass}`}
+              aria-label={`Capture ${floatingStatusLabel.toLowerCase()}`}
+              title={`Capture ${floatingStatusLabel.toLowerCase()}`}
             />{" "}
-            <span>
-              {state.capture === "CAPTURING"
-                ? "Listening"
-                : state.capture === "PAUSED"
-                  ? "Paused"
-                  : state.liveStatus === "RECONNECTING"
-                    ? "Reconnecting"
-                    : "Copilot"}
-            </span>
+            <span>{floatingStatusLabel}</span>
           </span>
         ) : (
           "INTERVIEW COPILOT"
@@ -411,7 +494,7 @@ export function App() {
             aria-label="Start live interview session"
             title="Start live session"
             disabled={!state.hasKey}
-            onClick={() => void start()}
+            onClick={() => void send({ type: "start" })}
           >
             <Icon name="play" size={13} />
             <span>Start live</span>
@@ -530,6 +613,11 @@ export function App() {
             {state.modelNotice}
           </p>
         )}
+        {state.audioWarning && (
+          <p className="audio-warning-banner" role="status">
+            {state.audioWarning}
+          </p>
+        )}
         {error && (
           <div role="alert" className="error-banner">
             {error}
@@ -618,16 +706,16 @@ export function App() {
               <Icon name={p} />
               <span className="nav-text">{p}</span>
               {p === "Interview" && active && (
-                <i className="status-dot recording" />
+                <i className={`status-dot ${phaseClass}`} />
               )}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
           <div className="provider-mark">✦</div>
-          <strong>Gemini · Live + SDK Chat</strong>
+          <strong>AiMagic Live and Chat</strong>
           <span>
-            {state.hasKey ? "Credentials configured" : "API key required"}
+            {state.hasKey ? "Account connected" : "Sign in to AiMagic"}
           </span>
           <button onClick={() => setPage("Settings")}>
             Manage connection ↗
@@ -669,7 +757,6 @@ export function App() {
               name={state.profile.name}
               role={state.profile.role}
               hasKey={state.hasKey}
-              textModel={state.settings.textModel}
               retainHistory={state.settings.retainHistory}
               sessions={history.length}
               onNavigate={setPage}
@@ -681,8 +768,24 @@ export function App() {
             <section className="card session-toolbar">
               <div className="section-heading">
                 <div className="row" style={{ alignItems: "center" }}>
-                  <span className={`status-dot ${active ? "recording" : ""}`} />
-                  <strong>{state.capture.toLowerCase()}</strong>
+                  <span className={`status-dot ${phaseClass}`} />
+                  <strong>{toolbarStatusLabel}</strong>
+                  {capturePhase === "recording" && (
+                    <span
+                      className={`audio-meter ${audioLevel > 0.05 ? "voiced" : "idle"}`}
+                      aria-hidden="true"
+                      style={
+                        {
+                          "--audio-level": String(audioLevel),
+                        } as React.CSSProperties
+                      }
+                    >
+                      <span className="audio-meter-bar" />
+                      <span className="audio-meter-bar" />
+                      <span className="audio-meter-bar" />
+                      <span className="audio-meter-bar" />
+                    </span>
+                  )}
                   <span className="pill">
                     Live · {state.liveStatus.toLowerCase()}
                   </span>
@@ -752,6 +855,11 @@ export function App() {
                   )}
                 </div>
               </div>
+              {state.audioWarning && (
+                <p className="audio-warning-banner" role="status">
+                  {state.audioWarning}
+                </p>
+              )}
               <div className="form-row">
                 <label>
                   Capture input
@@ -814,8 +922,8 @@ export function App() {
                 <summary className="muted small">Capture & audio stream info</summary>
                 <p className="muted small" style={{ marginTop: 6 }}>
                   Clicking Start capture sends the selected audio and relevant
-                  interview context to Google Gemini. Capture stays off until you
-                  start it. Audio streams continuously to {state.settings.liveModel} over a
+                  interview context through AiMagic to Google Gemini. Capture stays off until you
+                  start it. Audio streams continuously over a
                   persistent WebSocket in 100 ms PCM chunks. Windows loopback
                   includes all audible apps; per-app isolation is unavailable.
                 </p>
@@ -1028,7 +1136,7 @@ export function App() {
               <div>
                 <h2>Manual chat</h2>
                 <span className="muted small">
-                  {state.settings.textModel} · independent of audio capture
+                  Chat works independently of audio capture
                 </span>
               </div>
               <button onClick={() => void send({ type: "clearChat" })}>

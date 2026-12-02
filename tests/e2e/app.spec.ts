@@ -1,15 +1,22 @@
 import {
   test,
   expect,
-  _electron as electron,
   type ElectronApplication,
 } from "@playwright/test";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resumeDocx, syntheticResume } from "../resume-fixtures";
 import { execFileSync } from "node:child_process";
+import { launchAuthenticated, launchRealGateway } from "./gateway-fixture";
+
+const createdDirectories: string[] = [];
+function createTestDirectory(prefix: string) {
+  const directory = mkdtempSync(prefix);
+  createdDirectories.push(directory);
+  return directory;
+}
 
 test("LeetCode 3963 and its pasted Java driver error preserve the actual grid task and String[] signature", async () => {
   test.skip(
@@ -17,11 +24,11 @@ test("LeetCode 3963 and its pasted Java driver error preserve the actual grid ta
     "Opt-in real Gemini responses; public coding problem only.",
   );
   test.setTimeout(150000);
-  const app = await electron.launch({
+  const app = await launchRealGateway({
     args: ["."],
     env: {
       ...process.env,
-      COPILOT_TEST_USER_DATA: mkdtempSync(join(tmpdir(), "copilot-grid-e2e-")),
+      COPILOT_TEST_USER_DATA: createTestDirectory(join(tmpdir(), "copilot-grid-e2e-")),
     },
   });
   track(app);
@@ -76,7 +83,7 @@ test("LeetCode 3963 and its pasted Java driver error preserve the actual grid ta
   expect(answer.language?.toLowerCase()).toBe("java");
   expect(answer.code).not.toMatch(/twoSum|public\s+int\[\]\[\]\s+createGrid/);
   // Compile against the same driver contract; do not run generated Java on the host.
-  const compile = mkdtempSync(join(tmpdir(), "copilot-grid-compile-"));
+  const compile = createTestDirectory(join(tmpdir(), "copilot-grid-compile-"));
   writeFileSync(join(compile, "Solution.java"), answer.code!);
   writeFileSync(
     join(compile, "Driver.java"),
@@ -112,11 +119,11 @@ test("resume-shaped headers become natural spoken introductions in REST chat and
     "Opt-in real Gemini requests; synthetic profile only.",
   );
   test.setTimeout(120000);
-  const application = await electron.launch({
+  const application = await launchRealGateway({
     args: ["."],
     env: {
       ...process.env,
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-spoken-intro-"),
       ),
     },
@@ -223,13 +230,13 @@ test("resume upload fills separate profile blocks and preserves the existing job
     "Opt-in Gemini extraction with synthetic resume only.",
   );
   test.setTimeout(90000);
-  const userData = mkdtempSync(join(tmpdir(), "copilot-autofill-e2e-"));
+  const userData = createTestDirectory(join(tmpdir(), "copilot-autofill-e2e-"));
   const source =
     "Alex Example. Senior Backend Engineer. Example Labs. 8 years of experience. Skills: Java, Spring Boot, SQL, Redis. Project: Orders Platform. Built Spring Boot APIs at Example Labs. Achievement: Reduced query latency by 35%. Education: Bachelor of Technology, Example University, 2018. Certification: Oracle Certified Java Programmer. Additional background: Banking domain experience.";
   const file = join(userData, "structured-resume.docx");
   writeFileSync(file, await resumeDocx(source));
   const env = { ...process.env, COPILOT_TEST_USER_DATA: userData };
-  let application = await electron.launch({ args: ["."], env });
+  let application = await launchRealGateway({ args: ["."], env });
   track(application);
   let page = await application.firstWindow();
   await expect(
@@ -318,7 +325,7 @@ test("resume upload fills separate profile blocks and preserves the existing job
   expect(saved.resume).toContain("Alex Example");
   expect(saved.projects).not.toContain("Bachelor of Technology");
   await closeApplication(application);
-  application = await electron.launch({ args: ["."], env });
+  application = await launchRealGateway({ args: ["."], env });
   track(application);
   page = await application.firstWindow();
   await expect(
@@ -336,11 +343,11 @@ test("the reported two-sum chat request and a spoken Live coding request both re
     "Opt-in real Gemini calls; synthetic speech only.",
   );
   test.setTimeout(180000);
-  const application = await electron.launch({
+  const application = await launchRealGateway({
     args: ["."],
     env: {
       ...process.env,
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-two-sum-e2e-"),
       ),
     },
@@ -410,7 +417,7 @@ test("the reported two-sum chat request and a spoken Live coding request both re
   expect(
     state.floatingHistory!.filter((turn) => turn.answer?.code).length,
   ).toBeGreaterThanOrEqual(2);
-  await page.getByRole("button", { name: "Floating panel" }).click();
+  await page.getByRole("button", { name: "Floating panel", exact: true }).click();
   await expect.poll(() => application.windows().length).toBe(2);
   const floating = application.windows()[1];
   await expect(
@@ -428,12 +435,12 @@ test("the reported two-sum chat request and a spoken Live coding request both re
 
 test("solid workspace passes automated accessibility checks and records local frame timing", async () => {
   test.setTimeout(90000);
-  const application = await electron.launch({
+  const application = await launchAuthenticated({
     args: ["."],
     env: {
       ...process.env,
       GEMINI_API_KEYS: "",
-      COPILOT_TEST_USER_DATA: mkdtempSync(join(tmpdir(), "copilot-a11y-e2e-")),
+      COPILOT_TEST_USER_DATA: createTestDirectory(join(tmpdir(), "copilot-a11y-e2e-")),
     },
   });
   track(application);
@@ -502,12 +509,12 @@ test("solid workspace passes automated accessibility checks and records local fr
 });
 
 test("glass layouts preserve drafts, respect reduced motion and keep compact floating controls reachable", async () => {
-  const application = await electron.launch({
+  const application = await launchAuthenticated({
     args: ["."],
     env: {
       ...process.env,
       GEMINI_API_KEYS: "",
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-design-e2e-"),
       ),
     },
@@ -522,13 +529,17 @@ test("glass layouts preserve drafts, respect reduced motion and keep compact flo
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await page.getByLabel("Target role").fill("Unfinished designer draft");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Text model").fill("gemini-draft-model");
+  await expect(page.getByLabel("Live audio model")).toHaveValue("live_voice");
+  await expect(page.getByLabel("Live audio model")).not.toBeEditable();
+  await page.getByRole("tab", { name: "Answer behavior" }).click();
+  await page.getByLabel("Default code language").fill("Kotlin");
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await expect(page.getByLabel("Target role")).toHaveValue(
     "Unfinished designer draft",
   );
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByLabel("Text model")).toHaveValue("gemini-draft-model");
+  await page.getByRole("tab", { name: "Answer behavior" }).click();
+  await expect(page.getByLabel("Default code language")).toHaveValue("Kotlin");
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await page.getByRole("tab", { name: "Connection", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
@@ -613,7 +624,7 @@ test("glass layouts preserve drafts, respect reduced motion and keep compact flo
     ),
   ).toBe(true);
   await page.screenshot({ path: "test-results/design-workspace-compact.png" });
-  await page.getByRole("button", { name: "Floating panel" }).click();
+  await page.getByRole("button", { name: "Floating panel", exact: true }).click();
   await expect.poll(() => application.windows().length).toBe(2);
   const floating = application.windows()[1];
   const state = await page.evaluate(() => window.copilot.state());
@@ -680,7 +691,7 @@ test("glass layouts preserve drafts, respect reduced motion and keep compact flo
   expect(
     await application.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().every((window) =>
-        window.isContentProtected(),
+        window.isContentProtected() === (window.webContents.getURL().includes("#floating") && ["win32", "darwin"].includes(process.platform)),
       ),
     ),
   ).toBe(true);
@@ -698,13 +709,13 @@ const closeApplication = async (application: ElectronApplication) => {
 };
 
 test("agent tools execute local calculations/code, review corrections and retain selected materials", async () => {
-  const userData = mkdtempSync(join(tmpdir(), "copilot-agent-e2e-"));
+  const userData = createTestDirectory(join(tmpdir(), "copilot-agent-e2e-"));
   const env = {
     ...process.env,
     GEMINI_API_KEYS: "",
     COPILOT_TEST_USER_DATA: userData,
   };
-  let app = await electron.launch({ args: ["."], env });
+  let app = await launchAuthenticated({ args: ["."], env });
   track(app);
   let page = await app.firstWindow();
   await page.getByRole("button", { name: "Agent tools", exact: true }).click();
@@ -786,13 +797,10 @@ test("agent tools execute local calculations/code, review corrections and retain
   await expect(
     page.getByRole("button", { name: "Compare approaches", exact: true }),
   ).toBeDisabled();
-  await expect(
-    page
-      .locator(".agent-workspace > section.card")
-      .getByText("Add a Gemini API key in Settings → Connection.", {
-        exact: true,
-      }),
-  ).toBeVisible();
+  await page.getByLabel("Requirements", { exact: true }).fill("Keep deployment costs low.");
+  await page.getByLabel("Approaches (one per line", { exact: false }).fill("Queue workers\nBatch jobs");
+  await page.getByRole("button", { name: "Compare approaches", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Tool result" })).toContainText("Tool could not complete");
   await page.getByRole("tab", { name: "Materials", exact: true }).click();
   await page.getByLabel("Document name").fill("Deployment study");
   await page
@@ -816,7 +824,7 @@ test("agent tools execute local calculations/code, review corrections and retain
     fullPage: true,
   });
   await closeApplication(app);
-  app = await electron.launch({ args: ["."], env });
+  app = await launchAuthenticated({ args: ["."], env });
   track(app);
   page = await app.firstWindow();
   const restored = await page.evaluate(
@@ -836,7 +844,7 @@ test("agent tools execute local calculations/code, review corrections and retain
     });
   });
   await closeApplication(app);
-  app = await electron.launch({ args: ["."], env });
+  app = await launchAuthenticated({ args: ["."], env });
   track(app);
   page = await app.firstWindow();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
@@ -851,26 +859,29 @@ test.afterEach(async () => {
     if (closedApplications.has(application)) continue;
     await closeApplication(application).catch(() => {});
   }
+  for (const directory of createdDirectories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });
 test("desktop startup, validation, profile persistence, chat errors and floating controls", async () => {
-  const userData = mkdtempSync(join(tmpdir(), "copilot-e2e-"));
+  const userData = createTestDirectory(join(tmpdir(), "copilot-e2e-"));
   const env = {
     ...process.env,
     GEMINI_API_KEYS: "",
     COPILOT_TEST_USER_DATA: userData,
   };
-  let app = await electron.launch({ args: ["."], env });
+  let app = await launchAuthenticated({ args: ["."], env });
   track(app);
   let page = await app.firstWindow();
   expect(
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().every((window) =>
-        window.isContentProtected(),
+        window.isContentProtected() === (window.webContents.getURL().includes("#floating") && ["win32", "darwin"].includes(process.platform)),
       ),
     ),
   ).toBe(true);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.getByText("Setup needed")).toBeVisible();
+  await expect(page.getByText("Signed in", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/dashboard.png", fullPage: true });
   await page.getByRole("button", { name: "Profile", exact: true }).click();
   await page.getByLabel("Your name").fill("Practice Candidate");
@@ -879,8 +890,14 @@ test("desktop startup, validation, profile persistence, chat errors and floating
   await expect(page.getByText("Profile saved locally")).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(
-    page.getByRole("main").getByText("API key required", { exact: true }),
+    page.getByRole("main").getByText("Signed in as e2e@example.com", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Test chat connection" }).click();
+  await expect(page.getByText("Interview chat verified through AiMagic.")).toBeVisible();
+  await page.getByRole("button", { name: "Usage", exact: true }).click();
+  await expect(page.getByLabel("Usage summary")).toContainText("1 missing");
+  await expect(page.getByLabel("Recent requests").getByRole("row", { name: /interview_chat/ })).toContainText("Unavailable");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Capture & privacy" }).click();
   await page
     .getByLabel("Question finalization debounce (milliseconds)")
@@ -893,17 +910,17 @@ test("desktop startup, validation, profile persistence, chat errors and floating
     .getByRole("textbox", { name: "Chat message" })
     .fill("Explain a hash map.");
   await page.getByRole("button", { name: "Send ↑" }).click();
-  await expect(page.getByRole("alert")).toContainText("Sign in to AiMagic");
+  await expect(page.getByRole("alert")).toContainText("rate limit");
   await page.getByRole("button", { name: "Interview", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Start capture" }),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "Floating panel" }).click();
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Floating panel", exact: true }).click();
   await expect.poll(() => app.windows().length).toBe(2);
   expect(
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().every((window) =>
-        window.isContentProtected(),
+        window.isContentProtected() === (window.webContents.getURL().includes("#floating") && ["win32", "darwin"].includes(process.platform)),
       ),
     ),
   ).toBe(true);
@@ -918,7 +935,7 @@ test("desktop startup, validation, profile persistence, chat errors and floating
   ).toHaveCount(0);
   await floating.getByRole("button", { name: "Close window" }).click();
   await closeApplication(app);
-  app = await electron.launch({ args: ["."], env });
+  app = await launchAuthenticated({ args: ["."], env });
   track(app);
   page = await app.firstWindow();
   await expect(
@@ -938,19 +955,19 @@ test("desktop startup, validation, profile persistence, chat errors and floating
 });
 
 test("floating panel shows only the focused question, answer, inline code and working copy controls", async () => {
-  const app = await electron.launch({
+  const app = await launchAuthenticated({
     args: ["."],
     env: {
       ...process.env,
       GEMINI_API_KEYS: "",
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-float-focused-"),
       ),
     },
   });
   track(app);
   const main = await app.firstWindow();
-  await main.getByRole("button", { name: "Floating panel" }).click();
+  await main.getByRole("button", { name: "Floating panel", exact: true }).click();
   await expect.poll(() => app.windows().length).toBe(2);
   const floating = app.windows()[1];
   await expect
@@ -1005,17 +1022,23 @@ test("floating panel shows only the focused question, answer, inline code and wo
   await expect(
     floating.locator(".tabs, .answer-actions, .composer"),
   ).toHaveCount(0);
+  // Isolate the OS clipboard while exercising the renderer, IPC and main-process handler.
+  await app.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async (value: string) => { copied = value; };
+    clipboard.readText = async () => copied;
+  });
   await floating.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(
     floating.getByRole("button", { name: "Copied", exact: true }),
   ).toBeVisible();
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
     [answer.question, answer.answer, answer.code].join("\n\n"),
   );
   await floating
     .getByRole("button", { name: "Copy code", exact: true })
     .click();
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
     answer.code,
   );
   await floating.screenshot({ path: "test-results/floating-focused.png" });
@@ -1040,11 +1063,11 @@ test("resume upload extracts and saves facts; floating REST chat uses the defaul
     "Opt-in real Gemini requests with synthetic resume only.",
   );
   test.setTimeout(150000);
-  const userData = mkdtempSync(join(tmpdir(), "copilot-resume-e2e-"));
+  const userData = createTestDirectory(join(tmpdir(), "copilot-resume-e2e-"));
   const file = join(userData, "synthetic-resume.docx");
   writeFileSync(file, await resumeDocx());
   const env = { ...process.env, COPILOT_TEST_USER_DATA: userData };
-  let app = await electron.launch({ args: ["."], env });
+  let app = await launchRealGateway({ args: ["."], env });
   track(app);
   let page = await app.firstWindow();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
@@ -1080,7 +1103,7 @@ test("resume upload extracts and saves facts; floating REST chat uses the defaul
       value: { ...s.settings, defaultCodeLanguage: "Python" },
     });
   });
-  await page.getByRole("button", { name: "Floating panel" }).click();
+  await page.getByRole("button", { name: "Floating panel", exact: true }).click();
   await expect.poll(() => app.windows().length).toBe(2);
   const floating = app.windows()[1];
   await floating
@@ -1172,10 +1195,14 @@ test("resume upload extracts and saves facts; floating REST chat uses the defaul
   await expect(
     floating.locator(".float-turn").first().getByRole("heading"),
   ).toBeInViewport();
-  await floating.getByRole("button", { name: "Close window" }).click();
-  await page.getByRole("button", { name: "Floating panel" }).click();
+  await Promise.all([
+    floating.waitForEvent("close"),
+    floating.getByRole("button", { name: "Close window" }).click(),
+  ]);
+  const opened = app.waitForEvent("window");
+  await page.getByRole("button", { name: "Floating panel", exact: true }).click();
   await expect.poll(() => app.windows().length).toBe(2);
-  const reopened = app.windows()[1];
+  const reopened = await opened;
   await expect(reopened.locator(".float-turn")).toHaveCount(4);
   await reopened.getByRole("button", { name: "Clear conversation" }).click();
   await expect(reopened.locator(".float-turn")).toHaveCount(0);
@@ -1184,7 +1211,7 @@ test("resume upload extracts and saves facts; floating REST chat uses the defaul
       .length,
   ).toBeGreaterThan(0);
   await closeApplication(app);
-  app = await electron.launch({ args: ["."], env });
+  app = await launchRealGateway({ args: ["."], env });
   track(app);
   page = await app.firstWindow();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
@@ -1198,12 +1225,12 @@ test("capture start, pause, resume and stop release a synthetic microphone strea
     !process.env.COPILOT_LIVE_E2E,
     "Opt-in real Live connection required. No microphone is recorded.",
   );
-  const application = await electron.launch({
+  const application = await launchRealGateway({
     args: ["."],
     env: {
       ...process.env,
       GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-capture-e2e-"),
       ),
     },
@@ -1288,12 +1315,12 @@ test("native Chromium test microphone is granted after Start without a confirmat
     !process.env.COPILOT_LIVE_E2E,
     "Opt-in Live connection; fake device only, no physical microphone.",
   );
-  const application = await electron.launch({
+  const application = await launchRealGateway({
     args: [".", "--use-fake-device-for-media-stream"],
     env: {
       ...process.env,
       GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-permission-e2e-"),
       ),
     },
@@ -1326,12 +1353,12 @@ test("known synthetic speech goes through actual Live audio, question detection 
     !process.env.COPILOT_LIVE_E2E,
     "Opt-in real Gemini calls required. No physical device audio is recorded.",
   );
-  const application = await electron.launch({
+  const application = await launchRealGateway({
     args: ["."],
     env: {
       ...process.env,
       GEMINI_API_KEYS: process.env.GEMINI_API_KEYS || "",
-      COPILOT_TEST_USER_DATA: mkdtempSync(
+      COPILOT_TEST_USER_DATA: createTestDirectory(
         join(tmpdir(), "copilot-live-answer-e2e-"),
       ),
     },
@@ -1452,7 +1479,7 @@ test("known synthetic speech goes through actual Live audio, question detection 
     app.getPath("userData"),
   );
   await closeApplication(application);
-  const reopened = await electron.launch({
+  const reopened = await launchRealGateway({
     args: ["."],
     env: {
       ...process.env,

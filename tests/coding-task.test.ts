@@ -90,7 +90,7 @@ describe("numbered coding tasks and compiler follow-ups", () => {
       .mockResolvedValueOnce(markdown);
     await c.chat({ message: "3963 on leetcode", floating: true });
     expect(rest).toHaveBeenCalledTimes(2);
-    expect(rest.mock.calls[0][2]).toContain(
+    expect(rest.mock.calls[0][1][0].text).toContain(
       "Create Grid With Exactly One Path",
     );
     expect(c.state.floatingReply?.code).toContain("String[] createGrid");
@@ -114,12 +114,14 @@ describe("numbered coding tasks and compiler follow-ups", () => {
     ];
     const rest = vi.spyOn(c.service, "chat").mockResolvedValue(markdown);
     await c.chat({ message: diagnostic, floating: true });
-    expect(rest.mock.calls[0][2]).toContain("previousCode");
-    expect(rest.mock.calls[0][2]).toContain("twoSum");
-    expect(rest.mock.calls[0][2]).toContain(
+    expect(rest.mock.calls[0][2]).not.toContain("previousCode");
+    expect(Buffer.byteLength(rest.mock.calls[0][2])).toBeLessThanOrEqual(16 * 1024);
+    expect(rest.mock.calls[0][1][0].text).toContain("previousCode");
+    expect(rest.mock.calls[0][1][0].text).toContain("twoSum");
+    expect(rest.mock.calls[0][1][0].text).toContain(
       "Create Grid With Exactly One Path",
     );
-    expect(rest.mock.calls[0][2]).toContain("String[]");
+    expect(rest.mock.calls[0][1][0].text).toContain("String[]");
     expect(c.state.floatingReply?.language).toBe("Java");
     expect(c.state.floatingReply?.code).toContain("String[] createGrid");
     expect(c.state.error).toBeNull();

@@ -144,8 +144,8 @@ export function SettingsForm({
             <label>
               Live audio model
               <input
-                value={draft.liveModel}
-                onChange={(e) => update("liveModel", e.target.value)}
+                readOnly
+                value="live_voice"
               />
             </label>
           </div>
@@ -405,7 +405,7 @@ export function SettingsForm({
           />
           <p className="muted small">
             Raw audio is not saved. Profile and history are plaintext local
-            data; only the key is encrypted. Gemini processes streamed audio,
+            data. Saved AiMagic session credentials are encrypted. Gemini processes streamed audio,
             messages and selected context. Delete saved data from Profile and
             History.
           </p>

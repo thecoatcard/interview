@@ -280,12 +280,12 @@ button svg {
   }
 }
 button.primary {
-  background: var(--accent);
+  background: #245cba;
   color: var(--accent-ink);
   border-color: var(--accent);
 }
 button.primary:hover:enabled {
-  background: #d2f7aa;
+  background: #1d4f9e;
 }
 button:focus-visible,
 summary:focus-visible,
@@ -857,7 +857,7 @@ nav button.active {
 }
 .tabs button.selected {
   background: rgba(59, 130, 246, 0.15);
-  color: var(--accent);
+  color: var(--accent-light);
   border-color: rgba(59, 130, 246, 0.35);
 }
 .agent-workspace .form-card > label {

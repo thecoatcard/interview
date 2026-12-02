@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -72,5 +72,6 @@ test("signed out shows only the login screen, sign-in opens the app, and the ses
   } finally {
     await app.close().catch(() => {});
     server.close();
+    rmSync(env.COPILOT_TEST_USER_DATA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

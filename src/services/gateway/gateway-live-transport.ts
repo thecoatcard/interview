@@ -139,7 +139,13 @@ export function createGatewayLiveConnector(
       throw toGeminiError(err);
     }
 
-    signal.throwIfAborted();
+    const releaseSession = () => {
+      void client.deleteLiveSession(session.session_id, AbortSignal.timeout(5000)).catch(() => {});
+    };
+    if (signal.aborted) {
+      releaseSession();
+      signal.throwIfAborted();
+    }
 
     const wsUrl = buildGatewayWsUrl(client.baseUrl, session.connect_path);
     const subprotocol = session.subprotocol || "aimagic-live.v1";
@@ -151,6 +157,7 @@ export function createGatewayLiveConnector(
         ws = new WsCtor(wsUrl, protocols);
         ws.binaryType = "arraybuffer";
       } catch (err) {
+        releaseSession();
         reject(toGeminiError(err));
         return;
       }
@@ -174,6 +181,7 @@ export function createGatewayLiveConnector(
       };
 
       const cleanup = () => {
+        releaseSession();
         clearTimeout(timeout);
         signal.removeEventListener("abort", onAbort);
       };

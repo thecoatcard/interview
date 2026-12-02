@@ -328,7 +328,7 @@ function shortcuts() {
     },
     copy: () => {
       if (controller.state.answer)
-        clipboard.writeText(
+        void clipboard.writeText(
           [
             controller.state.answer.answer,
             controller.state.answer.code,
@@ -336,7 +336,7 @@ function shortcuts() {
           ]
             .filter(Boolean)
             .join("\n\n"),
-        );
+        ).catch(() => console.warn("Clipboard write failed."));
     },
   };
   const registered = new Set<string>();
@@ -372,6 +372,13 @@ async function nativeCommand(
 ): Promise<unknown> {
   switch (command.type) {
     case "start":
+      if (sender !== mainWindow?.webContents) {
+        const wasMissing = !mainWindow || mainWindow.isDestroyed();
+        if (wasMissing) await createWindow();
+        if (wasMissing) setTimeout(() => action("start"), 150);
+        else action("start");
+        return null;
+      }
       return controller.command(command);
     case "float":
       await showFloat();
@@ -397,6 +404,8 @@ async function nativeCommand(
       ];
     }
     case "selectSource": {
+      if (sender !== mainWindow?.webContents)
+        throw new Error("Audio is owned by the main window.");
       const id = z.string().max(200).parse(command.value);
       const sources = await desktopCapturer.getSources({
         types: ["screen"],
@@ -407,7 +416,7 @@ async function nativeCommand(
       return;
     }
     case "copy":
-      clipboard.writeText(z.string().max(100000).parse(command.value));
+      await clipboard.writeText(z.string().max(100000).parse(command.value));
       return;
     case "window": {
       const window = BrowserWindow.fromWebContents(sender);
@@ -469,9 +478,13 @@ async function nativeCommand(
     default: {
       if (
         sender !== mainWindow?.webContents &&
-        ["start", "audio", "captureStatus", "selectSource"].includes(
-          command.type,
-        )
+        [
+          "start",
+          "audio",
+          "captureStatus",
+          "audioWarning",
+          "selectSource",
+        ].includes(command.type)
       )
         throw new Error("Audio is owned by the main window.");
       const value = await controller.command(command);
@@ -697,16 +710,14 @@ async function boot() {
     } catch (error) {
       // Display only controlled application messages; never echo provider response bodies or credentials.
       const nativeMessages = [
-        "API key",
-        "Key",
         "Invalid",
         "Desktop:",
         "This action",
         "Open and select",
         "Operating system",
         "Sign in",
-        "Key file",
         "Audio source",
+        "Audio is owned",
         "Resume text",
         "Resume must",
         "Resume PDF",

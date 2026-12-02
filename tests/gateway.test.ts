@@ -90,6 +90,27 @@ class MockGatewayWebSocket implements GatewayWebSocketLike {
 }
 
 describe("AiMagicBackend Gateway HTTP client & service integration", () => {
+  it.each(["generate replay", "stream replay", "truncated stream"])("resolves %s through one installation-scoped status lookup", async (scenario) => {
+    const id = "20436646-cb7c-41c8-bd74-38e1cb964d65";
+    const calls: string[] = [];
+    const gateway = new GatewayClient({
+      gatewayUrl: "https://gateway.aimagic.test", accessToken: "test-token", installationId: "test",
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-token");
+        calls.push(path);
+        if (path.endsWith(id)) return jsonResponse({ request_id: id, state: "SUCCEEDED" });
+        if (scenario === "truncated stream") return sseResponse([{ event: "started", data: { request_id: id } }, { event: "delta", data: { text: "partial" } }]);
+        return jsonResponse({ request_id: id, state: "DISPATCHED" }, 202);
+      },
+    });
+    const method = scenario.startsWith("generate") ? "generate" : "stream";
+    await expect(gateway[method]({ operation: "interview_chat", input: { text: "test" } })).rejects.toMatchObject({
+      code: "OUTCOME_UNKNOWN", retryable: false, requestId: id, message: expect.stringContaining("SUCCEEDED"),
+    });
+    expect(calls).toEqual([`/v1/ai/${method}`, `/v1/ai/requests/${id}`]);
+  });
+
   it("streams interview_chat over POST /v1/ai/stream with Bearer auth, Idempotency-Key, and supports abort", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const mockFetch: typeof fetch = vi.fn(async (input, init) => {
@@ -418,7 +439,18 @@ describe("AiMagicBackend Gateway HTTP client & service integration", () => {
       if (url.endsWith("/v1/ai/status")) {
         return jsonResponse({ status: "ok", product: "interview" });
       }
-      return jsonResponse({ models: ["text_fast", "live_voice"] });
+      return jsonResponse({
+        policy_version: "2026-12-01",
+        product: "interview",
+        operations: [{
+          operation: "interview_answer",
+          kind: "generate",
+          models: ["text_fast"],
+          tools: [],
+          enabled: true,
+          limits: { max_output_tokens: 8192 },
+        }],
+      });
     });
 
     const gateway = new GatewayClient({
@@ -429,7 +461,18 @@ describe("AiMagicBackend Gateway HTTP client & service integration", () => {
     });
 
     expect(await gateway.status()).toEqual({ status: "ok", product: "interview" });
-    expect(await gateway.models()).toEqual({ models: ["text_fast", "live_voice"] });
+    expect(await gateway.models()).toEqual({
+      policy_version: "2026-12-01",
+      product: "interview",
+      operations: [{
+        operation: "interview_answer",
+        kind: "generate",
+        models: ["text_fast"],
+        tools: [],
+        enabled: true,
+        limits: { max_output_tokens: 8192 },
+      }],
+    });
     expect(urls).toEqual([
       "https://gateway.aimagic.test/v1/ai/status",
       "https://gateway.aimagic.test/v1/ai/models",
@@ -645,6 +688,9 @@ describe("aimagic-live.v1 Gateway Live transport", () => {
       .map((f) => JSON.parse(f))
       .at(-1);
     expect(lastFrame).toEqual({ type: "close" });
+    await vi.waitFor(() => expect(fetchCalls.filter((call) => call.init?.method === "DELETE").map((call) => call.url)).toEqual([
+      "https://gateway.aimagic.test/v1/ai/live/sessions/sess_live_001",
+    ]));
     expect(ws.closedWith?.code).toBe(1000);
   });
 

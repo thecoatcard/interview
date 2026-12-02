@@ -89,8 +89,8 @@ describe("shared question context and retention", () => {
       .spyOn(c.service, "chat")
       .mockResolvedValue("A queue is FIFO.");
     await c.chat({ message: "Can you explain that code?" });
-    expect(chat.mock.calls[0][2]).toContain(solution.question);
-    expect(chat.mock.calls[0][2]).toContain(solution.code);
+    expect(chat.mock.calls[0][1][0].text).toContain(solution.question);
+    expect(chat.mock.calls[0][1][0].text).toContain(solution.code);
     expect(c.state.conversationContext.followUps).toHaveLength(2);
     expect(f.values.has("conversationContext")).toBe(false);
   });
@@ -101,7 +101,7 @@ describe("shared question context and retention", () => {
     await c.answer({ question: solution.question });
     const chat = vi.spyOn(c.service, "chat").mockResolvedValue("Hello");
     await c.chat({ message: "Explain the water cycle", useContext: false });
-    expect(chat.mock.calls[0][2]).not.toContain(solution.question);
+    expect(chat.mock.calls[0][1][0].text).not.toContain(solution.question);
     expect(c.state.conversationContext.followUps).toHaveLength(0);
   });
   it("keeps question/code and chat follow-ups across Stop and a new audio session", async () => {
@@ -171,9 +171,9 @@ describe("shared question context and retention", () => {
       .spyOn(c.service, "chat")
       .mockResolvedValue("It is pending.");
     await c.chat({ message: "Explain that.", useContext: true });
-    const system = chat.mock.calls[0][2];
-    expect(system).toContain("What about its space complexity?");
-    expect(system).toContain(solution.code);
+    const reference = chat.mock.calls[0][1][0].text;
+    expect(reference).toContain("What about its space complexity?");
+    expect(reference).toContain(solution.code);
     expect(c.state.conversationContext.exchanges.at(-1)?.answer).toBeNull();
     await c.command({ type: "clearContext" });
     finish(solution);
