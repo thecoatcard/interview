@@ -24,13 +24,19 @@ export function useSavedDraft<T extends object>(saved: T) {
 export function useAppearance(appearance: Settings["appearance"] | undefined) {
   useEffect(() => {
     const root = document.documentElement;
+    root.dataset.theme = appearance?.theme ?? "default";
     root.dataset.appearance = appearance?.mode ?? "glass";
     root.dataset.motion = appearance?.reduceMotion ? "reduced" : "system";
     root.style.setProperty(
       "--surface-strength",
       String(appearance?.surfaceStrength ?? 0.9),
     );
-  }, [appearance?.mode, appearance?.surfaceStrength, appearance?.reduceMotion]);
+  }, [
+    appearance?.theme,
+    appearance?.mode,
+    appearance?.surfaceStrength,
+    appearance?.reduceMotion,
+  ]);
 }
 export function useReducedMotion() {
   const [reduced, setReduced] = useState(() => {

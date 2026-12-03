@@ -28,6 +28,12 @@
   "build": {
     "appId": "com.interviewcopilot.desktop",
     "productName": "Interview Copilot",
+    "artifactName": "Interview-Copilot-Setup-${version}-${arch}.${ext}",
+    "publish": {
+      "provider": "github",
+      "owner": "thecoatcard",
+      "repo": "interview"
+    },
     "directories": {
       "output": "release"
     },
@@ -101,6 +107,7 @@
   "dependencies": {
     "@google/genai": "^2.31.0",
     "dotenv": "^18.0.9",
+    "electron-updater": "^6.8.11",
     "highlight.js": "^11.12.0",
     "mammoth": "^1.13.0",
     "pdfjs-dist": "^6.4.299",

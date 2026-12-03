@@ -60,13 +60,25 @@ export const profileSchema = z.object({
   length: z.enum(["Short", "Balanced", "Detailed"]).default("Balanced"),
 });
 export type Profile = z.infer<typeof profileSchema>;
+// "default" keeps the base tokens; the rest are the Coatcard themes (palette blocks in renderer/styles/tokens.css).
+export const appearanceThemes = [
+  "default",
+  "coatcard-dark",
+  "coatcard-light",
+  "dark-modern-like",
+  "solarized-dark-like",
+  "monokai-like",
+  "high-contrast",
+] as const;
 export const appearanceSchema = z.object({
+  theme: z.enum(appearanceThemes).default("default"),
   mode: z.enum(["glass", "reduced", "solid"]).default("glass"),
   surfaceStrength: z.number().min(0.82).max(1).default(0.9),
   reduceMotion: z.boolean().default(false),
 });
 export const settingsSchema = z.object({
   appearance: appearanceSchema.default({
+    theme: "default",
     mode: "glass",
     surfaceStrength: 0.9,
     reduceMotion: false,
@@ -355,12 +367,34 @@ export type GatewayBridge = {
     cursor?: string;
   }) => Promise<Result<GatewayUsageEventsResponse>>;
 };
+/** What Settings > Updates shows. `version` is the installed version. */
+export type UpdateStatus = {
+  state:
+    | "idle"
+    | "checking"
+    | "downloading"
+    | "ready"
+    | "uptodate"
+    | "error"
+    | "unavailable";
+  version: string;
+  latest?: string;
+  percent?: number;
+  message?: string;
+};
+export type UpdatesBridge = {
+  status: () => Promise<Result<UpdateStatus>>;
+  check: () => Promise<Result<UpdateStatus>>;
+  install: () => Promise<Result<UpdateStatus>>;
+  onStatus: (cb: (status: UpdateStatus) => void) => () => void;
+};
 export type Bridge = {
   state: () => Promise<AppState>;
   command: <T = unknown>(command: Command) => Promise<Result<T>>;
   onState: (cb: (state: AppState) => void) => () => void;
   onAction: (cb: (action: string) => void) => () => void;
   gateway: GatewayBridge;
+  updates: UpdatesBridge;
 };
 declare global {
   interface Window {

@@ -23,7 +23,7 @@ await build({
   platform: "node",
   format: "cjs",
   outfile: "dist/main/main.cjs",
-  external: ["electron", "node:sqlite", "quickjs-emscripten", "typescript"],
+  external: ["electron", "electron-updater", "node:sqlite", "quickjs-emscripten", "typescript"],
   sourcemap: true,
 });
 await build({

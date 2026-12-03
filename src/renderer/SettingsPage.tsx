@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  appearanceSchema,
   codeLanguages,
+  type appearanceThemes,
   type AppState,
   type Command,
   type Settings,
+  type UpdateStatus,
 } from "../shared/contracts";
 import { SwitchRow, Icon } from "./ui";
 import { useSavedDraft } from "./hooks";
@@ -13,9 +16,27 @@ const categories = [
   "Appearance",
   "Capture & privacy",
   "Shortcuts",
+  "Updates",
   "Advanced",
 ] as const;
 type Category = (typeof categories)[number];
+// Preview colours match the palette blocks in styles/tokens.css (ported from CoatcardAi).
+const APPEARANCE_THEMES: {
+  id: (typeof appearanceThemes)[number];
+  name: string;
+  bg: string;
+  card: string;
+  accent: string;
+  text: string;
+}[] = [
+  { id: "default", name: "Default", bg: "#050913", card: "#142034", accent: "#3b82f6", text: "#f8fafc" },
+  { id: "coatcard-dark", name: "Coatcard Dark", bg: "#0a0e1b", card: "#101629", accent: "#8e9bff", text: "#e9edf9" },
+  { id: "coatcard-light", name: "Coatcard Light", bg: "#f4f6fb", card: "#ffffff", accent: "#4f58e0", text: "#161a2c" },
+  { id: "dark-modern-like", name: "Dark Modern-like", bg: "#1b1b1c", card: "#222224", accent: "#4daafc", text: "#d4d4d8" },
+  { id: "solarized-dark-like", name: "Solarized Dark-like", bg: "#002b36", card: "#04353f", accent: "#67b7ed", text: "#b9c6c6" },
+  { id: "monokai-like", name: "Monokai-like", bg: "#232420", card: "#2b2c26", accent: "#a6e22e", text: "#f1f1e8" },
+  { id: "high-contrast", name: "High Contrast", bg: "#000000", card: "#080808", accent: "#ffd60a", text: "#ffffff" },
+];
 
 export function SettingsForm({
   state,
@@ -31,6 +52,7 @@ export function SettingsForm({
   const [draft, setDraft] = useSavedDraft(state.settings);
   const [category, setCategory] = useState<Category>("Connection");
   const [busy, setBusy] = useState(false);
+  const appearance = appearanceSchema.parse(draft.appearance ?? {});
   const dirty = JSON.stringify(draft) !== JSON.stringify(state.settings);
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -226,26 +248,46 @@ export function SettingsForm({
             Appearance can change during capture. Text stays fully opaque at the
             recommended window opacity.
           </p>
+          <span className="eyebrow">THEME</span>
+          <div className="appearance-options theme-options">
+            {APPEARANCE_THEMES.map((theme) => (
+              <label
+                className={`appearance-option ${appearance.theme === theme.id ? "selected" : ""}`}
+                key={theme.id}
+              >
+                <input
+                  type="radio"
+                  name="appearance-theme"
+                  value={theme.id}
+                  checked={appearance.theme === theme.id}
+                  onChange={() =>
+                    update("appearance", { ...appearance, theme: theme.id })
+                  }
+                />
+                <span
+                  className="theme-swatch"
+                  style={{ background: theme.bg, color: theme.accent }}
+                >
+                  <i style={{ background: theme.card }} />
+                  <i style={{ background: theme.accent }} />
+                  <i style={{ background: theme.text }} />
+                </span>
+                <strong>{theme.name}</strong>
+              </label>
+            ))}
+          </div>
           <div className="appearance-options">
             {(["glass", "reduced", "solid"] as const).map((mode) => (
               <label
-                className={`appearance-option ${(draft.appearance?.mode ?? "glass") === mode ? "selected" : ""}`}
+                className={`appearance-option ${appearance.mode === mode ? "selected" : ""}`}
                 key={mode}
               >
                 <input
                   type="radio"
                   name="appearance-mode"
                   value={mode}
-                  checked={(draft.appearance?.mode ?? "glass") === mode}
-                  onChange={() =>
-                    update("appearance", {
-                      ...(draft.appearance ?? {
-                        surfaceStrength: 0.92,
-                        reduceMotion: false,
-                      }),
-                      mode,
-                    })
-                  }
+                  checked={appearance.mode === mode}
+                  onChange={() => update("appearance", { ...appearance, mode })}
                 />
                 <span className={`material-swatch ${mode}`} />
                 <strong>
@@ -259,20 +301,16 @@ export function SettingsForm({
             ))}
           </div>
           <label>
-            Surface strength ·{" "}
-            {Math.round((draft.appearance?.surfaceStrength ?? 0.92) * 100)}%
+            Surface strength · {Math.round(appearance.surfaceStrength * 100)}%
             <input
               type="range"
               min={0.82}
               max={1}
               step={0.01}
-              value={draft.appearance?.surfaceStrength ?? 0.92}
+              value={appearance.surfaceStrength}
               onChange={(e) =>
                 update("appearance", {
-                  ...(draft.appearance ?? {
-                    mode: "glass",
-                    reduceMotion: false,
-                  }),
+                  ...appearance,
                   surfaceStrength: Number(e.target.value),
                 })
               }
@@ -281,15 +319,9 @@ export function SettingsForm({
           <SwitchRow
             label="Reduce motion"
             description="Operating system reduced-motion preferences are always respected."
-            checked={draft.appearance?.reduceMotion ?? false}
+            checked={appearance.reduceMotion}
             onChange={(v) =>
-              update("appearance", {
-                ...(draft.appearance ?? {
-                  mode: "glass",
-                  surfaceStrength: 0.92,
-                }),
-                reduceMotion: v,
-              })
+              update("appearance", { ...appearance, reduceMotion: v })
             }
           />
           <button
@@ -298,13 +330,7 @@ export function SettingsForm({
             disabled={busy}
             onClick={() => {
               setBusy(true);
-              void onAppearance(
-                draft.appearance ?? {
-                  mode: "glass",
-                  surfaceStrength: 0.92,
-                  reduceMotion: false,
-                },
-              ).finally(() => setBusy(false));
+              void onAppearance(appearance).finally(() => setBusy(false));
             }}
           >
             Apply appearance
@@ -410,6 +436,11 @@ export function SettingsForm({
             History.
           </p>
         </section>
+        <section {...panel("Updates")}>
+          <span className="eyebrow">UPDATES</span>
+          <h2>Stay on the latest version</h2>
+          <UpdatesPanel />
+        </section>
         <section {...panel("Shortcuts")}>
           <span className="eyebrow">SHORTCUTS</span>
           <h2>Keep your hands on the keyboard</h2>
@@ -487,5 +518,58 @@ export function SettingsForm({
         </footer>
       </div>
     </form>
+  );
+}
+
+function updateText(s: UpdateStatus | null): string {
+  if (!s) return "Checking the installed version…";
+  switch (s.state) {
+    case "checking":
+      return "Checking for updates…";
+    case "downloading":
+      return `Downloading ${s.latest ?? "the update"}${s.percent != null ? ` · ${s.percent}%` : ""}`;
+    case "ready":
+      return `Version ${s.latest} is ready. Restart to install it.`;
+    case "uptodate":
+      return "You are on the latest version.";
+    case "error":
+    case "unavailable":
+      return s.message ?? "Updates are not available.";
+    default:
+      return "Not checked yet.";
+  }
+}
+
+function UpdatesPanel() {
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    const updates = window.copilot?.updates;
+    if (!updates) return;
+    void updates.status().then((r) => r.ok && setStatus(r.value));
+    return updates.onStatus(setStatus);
+  }, []);
+  const busy = status?.state === "checking" || status?.state === "downloading";
+  return (
+    <>
+      <p className="muted">Installed version {status?.version ?? "…"}</p>
+      <p role="status">{updateText(status)}</p>
+      {status?.state === "ready" ? (
+        <button
+          type="button"
+          className="primary"
+          onClick={() => void window.copilot.updates.install()}
+        >
+          Restart and install
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy || status?.state === "unavailable"}
+          onClick={() => void window.copilot.updates.check()}
+        >
+          Check for updates
+        </button>
+      )}
+    </>
   );
 }

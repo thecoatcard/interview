@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { Bridge, AppState, Command } from "../shared/contracts";
+import type {
+  Bridge,
+  AppState,
+  Command,
+  UpdateStatus,
+} from "../shared/contracts";
 const api: Bridge = {
   state: () => ipcRenderer.invoke("copilot:state"),
   command: <T>(command: Command) =>
@@ -35,6 +40,16 @@ const api: Bridge = {
     sessionStatus: () => ipcRenderer.invoke("gateway:session-status"),
     usageSummary: (input) => ipcRenderer.invoke("gateway:usage-summary", input),
     usageEvents: (input) => ipcRenderer.invoke("gateway:usage-events", input),
+  },
+  updates: {
+    status: () => ipcRenderer.invoke("update:status"),
+    check: () => ipcRenderer.invoke("update:check"),
+    install: () => ipcRenderer.invoke("update:install"),
+    onStatus: (cb) => {
+      const listener = (_: unknown, status: UpdateStatus) => cb(status);
+      ipcRenderer.on("update:status", listener);
+      return () => ipcRenderer.removeListener("update:status", listener);
+    },
   },
 };
 contextBridge.exposeInMainWorld("copilot", api);

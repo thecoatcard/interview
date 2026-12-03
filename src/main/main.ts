@@ -28,6 +28,12 @@ import { z } from "zod";
 import { LocalStore } from "./storage";
 import { Controller } from "./controller";
 import { applyAppearance } from "./appearance";
+import {
+  checkForUpdatesNow,
+  getUpdateStatus,
+  installUpdateNow,
+  startAutoUpdate,
+} from "./updater";
 import { readResume } from "../services/interview/resume-file";
 import { allowCapturePermission } from "./capture-permissions";
 import { getPrimaryDisplaySource } from "./display-source";
@@ -594,7 +600,13 @@ async function boot() {
       gatewaySession.usageSummary(i),
     "gateway:usage-events": (i?: { limit?: number; cursor?: string }) =>
       gatewaySession.usageEvents(i),
+    "update:status": async () => getUpdateStatus(),
+    "update:check": () => checkForUpdatesNow(),
+    "update:install": async () => installUpdateNow(),
   };
+  startAutoUpdate((s) =>
+    windows().forEach((w) => w.webContents.send("update:status", s)),
+  );
   for (const [channel, handler] of Object.entries(gatewayHandlers)) {
     ipcMain.handle(channel, async (event, input): Promise<Result> => {
       if (
