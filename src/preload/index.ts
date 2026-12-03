@@ -45,6 +45,7 @@ const api: Bridge = {
     status: () => ipcRenderer.invoke("update:status"),
     check: () => ipcRenderer.invoke("update:check"),
     install: () => ipcRenderer.invoke("update:install"),
+    openReleases: () => ipcRenderer.invoke("update:open-releases"),
     onStatus: (cb) => {
       const listener = (_: unknown, status: UpdateStatus) => cb(status);
       ipcRenderer.on("update:status", listener);

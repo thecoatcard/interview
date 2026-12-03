@@ -381,11 +381,20 @@ export type UpdateStatus = {
   latest?: string;
   percent?: number;
   message?: string;
+  /** Facts about the last check. They stay while the state changes. */
+  transferred?: number;
+  total?: number;
+  checkedAt?: number;
+  releaseDate?: string;
+  notes?: string;
+  size?: number;
 };
 export type UpdatesBridge = {
   status: () => Promise<Result<UpdateStatus>>;
   check: () => Promise<Result<UpdateStatus>>;
   install: () => Promise<Result<UpdateStatus>>;
+  /** Opens this app's release page in the default browser. */
+  openReleases: () => Promise<Result<true>>;
   onStatus: (cb: (status: UpdateStatus) => void) => () => void;
 };
 export type Bridge = {

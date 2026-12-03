@@ -10,16 +10,14 @@ import {
 } from "../shared/contracts";
 import { SwitchRow, Icon } from "./ui";
 import { useSavedDraft } from "./hooks";
-const categories = [
-  "Connection",
-  "Answer behavior",
-  "Appearance",
-  "Capture & privacy",
-  "Shortcuts",
-  "Updates",
-  "Advanced",
+// Settings are grouped so people can tell where a setting lives: who you are, how interviews run, the app itself.
+const groups = [
+  { label: "Account", items: ["Connection"] },
+  { label: "Interview", items: ["Answer behavior", "Capture & privacy", "Shortcuts"] },
+  { label: "App", items: ["Appearance", "Updates", "Advanced"] },
 ] as const;
-type Category = (typeof categories)[number];
+type Category = (typeof groups)[number]["items"][number];
+const categories: Category[] = groups.flatMap((g) => [...g.items]);
 // Preview colours match the palette blocks in styles/tokens.css (ported from CoatcardAi).
 const APPEARANCE_THEMES: {
   id: (typeof appearanceThemes)[number];
@@ -51,6 +49,15 @@ export function SettingsForm({
 }) {
   const [draft, setDraft] = useSavedDraft(state.settings);
   const [category, setCategory] = useState<Category>("Connection");
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLowerCase();
+  const visibleGroups = groups
+    .map((g) => ({
+      label: g.label,
+      items: g.items.filter((name) => name.toLowerCase().includes(needle)),
+    }))
+    .filter((g) => g.items.length);
+  const visible = visibleGroups.flatMap((g) => g.items);
   const [busy, setBusy] = useState(false);
   const appearance = appearanceSchema.parse(draft.appearance ?? {});
   const dirty = JSON.stringify(draft) !== JSON.stringify(state.settings);
@@ -84,53 +91,65 @@ export function SettingsForm({
         }
       }}
     >
-      <div
-        className="settings-tabs"
-        role="tablist"
-        aria-label="Settings categories"
-      >
-        {categories.map((name, i) => (
-          <button
-            type="button"
-            key={name}
-            role="tab"
-            id={`settings-tab-${i}`}
-            aria-controls={`settings-${i}`}
-            aria-selected={category === name}
-            tabIndex={category === name ? 0 : -1}
-            onKeyDown={(e) => {
-              if (
-                [
-                  "ArrowDown",
-                  "ArrowRight",
-                  "ArrowUp",
-                  "ArrowLeft",
-                  "Home",
-                  "End",
-                ].includes(e.key)
-              ) {
-                e.preventDefault();
-                const index =
-                  e.key === "Home"
-                    ? 0
-                    : e.key === "End"
-                      ? categories.length - 1
-                      : (i +
-                          (e.key === "ArrowDown" || e.key === "ArrowRight"
-                            ? 1
-                            : -1) +
-                          categories.length) %
-                        categories.length;
-                setCategory(categories[index]);
-                document.getElementById(`settings-tab-${index}`)?.focus();
-              }
-            }}
-            onClick={() => setCategory(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
+      <aside className="settings-nav">
+        <input
+          type="search"
+          className="settings-search"
+          placeholder="Find a setting"
+          aria-label="Find a setting"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="Settings categories"
+        >
+          {visibleGroups.map((group) => (
+            <div className="settings-group" key={group.label} role="presentation">
+              <span className="settings-group-label" aria-hidden="true">
+                {group.label}
+              </span>
+              {group.items.map((name) => {
+                const i = categories.indexOf(name);
+                return (
+                  <button
+                    type="button"
+                    key={name}
+                    role="tab"
+                    id={`settings-tab-${i}`}
+                    aria-controls={`settings-${i}`}
+                    aria-selected={category === name}
+                    tabIndex={category === name || !visible.includes(category) && name === visible[0] ? 0 : -1}
+                    onKeyDown={(e) => {
+                      if (
+                        ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(e.key)
+                      ) {
+                        e.preventDefault();
+                        const at = visible.indexOf(name);
+                        const next =
+                          e.key === "Home"
+                            ? 0
+                            : e.key === "End"
+                              ? visible.length - 1
+                              : (at + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1) + visible.length) %
+                                visible.length;
+                        setCategory(visible[next]);
+                        document.getElementById(`settings-tab-${categories.indexOf(visible[next])}`)?.focus();
+                      }
+                    }}
+                    onClick={() => setCategory(name)}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          {!visible.length && <p className="settings-empty">No setting matches.</p>}
+        </div>
+      </aside>
       <div className="settings-content">
         <section {...panel("Connection")}>
           <span className="eyebrow">CONNECTION</span>
@@ -142,9 +161,8 @@ export function SettingsForm({
               : "Sign in required"}
           </p>
           <p className="muted">
-            AI requests go through AiMagicBackend. Manage your account and see
-            usage on the Usage page. The free service can take up to a minute to
-            wake up after it has been idle.
+            Manage your account and see usage on the Usage page. The free
+            service can take up to a minute to wake up after it has been idle.
           </p>
           <div className="row key-row">
             <button
@@ -521,22 +539,41 @@ export function SettingsForm({
   );
 }
 
-function updateText(s: UpdateStatus | null): string {
-  if (!s) return "Checking the installed version…";
+const fmtBytes = (n: number) =>
+  n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+function fmtWhen(ms?: number): string {
+  if (!ms) return "Not yet";
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} min ago`;
+  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function updateCopy(s: UpdateStatus | null): { title: string; detail: string } {
+  if (!s) return { title: "Checking...", detail: "Reading the installed version." };
+  const sized =
+    s.state === "downloading" && s.total
+      ? ` (${fmtBytes(s.transferred ?? 0)} of ${fmtBytes(s.total)})`
+      : "";
   switch (s.state) {
     case "checking":
-      return "Checking for updates…";
+      return { title: "Checking for updates...", detail: "Looking for a newer version." };
     case "downloading":
-      return `Downloading ${s.latest ?? "the update"}${s.percent != null ? ` · ${s.percent}%` : ""}`;
+      return {
+        title: `Downloading version ${s.latest ?? ""}`,
+        detail: `${s.percent == null ? "" : `${s.percent}% done`}${sized}`,
+      };
     case "ready":
-      return `Version ${s.latest} is ready. Restart to install it.`;
+      return { title: `Version ${s.latest ?? ""} is ready`, detail: "It installs when you quit, or restart now." };
     case "uptodate":
-      return "You are on the latest version.";
+      return { title: "You are up to date", detail: `You have the latest version, ${s.version}.` };
     case "error":
+      return { title: "Could not check for updates", detail: "Check your connection and try again." };
     case "unavailable":
-      return s.message ?? "Updates are not available.";
+      return { title: "Updates are off here", detail: "Updates work in the installed Windows app." };
     default:
-      return "Not checked yet.";
+      return { title: "Interview is installed", detail: `You have version ${s.version}.` };
   }
 }
 
@@ -548,28 +585,70 @@ function UpdatesPanel() {
     void updates.status().then((r) => r.ok && setStatus(r.value));
     return updates.onStatus(setStatus);
   }, []);
-  const busy = status?.state === "checking" || status?.state === "downloading";
+  const state = status?.state;
+  const busy = state === "checking" || state === "downloading";
+  const { title, detail } = updateCopy(status);
+  const hasNotes = !!status?.notes;
+  const newer = !!status?.latest && status.latest !== status.version;
   return (
     <>
-      <p className="muted">Installed version {status?.version ?? "…"}</p>
-      <p role="status">{updateText(status)}</p>
-      {status?.state === "ready" ? (
-        <button
-          type="button"
-          className="primary"
-          onClick={() => void window.copilot.updates.install()}
-        >
-          Restart and install
-        </button>
-      ) : (
-        <button
-          type="button"
-          disabled={busy || status?.state === "unavailable"}
-          onClick={() => void window.copilot.updates.check()}
-        >
-          Check for updates
-        </button>
+      <div className="upd-hero" data-state={state ?? "idle"}>
+        <span className="upd-dot" aria-hidden="true" />
+        <div className="upd-copy">
+          <strong>{title}</strong>
+          <span role="status">{detail}</span>
+        </div>
+        <div className="upd-actions">
+          {state === "ready" ? (
+            <button type="button" className="primary" onClick={() => void window.copilot.updates.install()}>
+              Restart and install
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy || state === "unavailable"}
+              onClick={() => void window.copilot.updates.check()}
+            >
+              Check for updates
+            </button>
+          )}
+        </div>
+        {state === "downloading" && (
+          <div className="upd-bar">
+            <i style={{ width: `${status?.percent ?? 0}%` }} />
+          </div>
+        )}
+      </div>
+      {state === "error" && status?.message && (
+        <p className="notice error" role="status">
+          {status.message}
+        </p>
       )}
+      <span className="eyebrow">DETAILS</span>
+      <dl className="upd-facts">
+        <div><dt>Installed version</dt><dd>{status?.version ?? "..."}</dd></div>
+        <div><dt>Latest version</dt><dd>{status?.latest ?? "-"}</dd></div>
+        <div><dt>Last checked</dt><dd>{fmtWhen(status?.checkedAt)}</dd></div>
+        {status?.releaseDate && (
+          <div>
+            <dt>Released</dt>
+            <dd>{new Date(status.releaseDate).toLocaleDateString(undefined, { dateStyle: "medium" })}</dd>
+          </div>
+        )}
+        {status?.size ? (
+          <div><dt>Download size</dt><dd>{fmtBytes(status.size)}</dd></div>
+        ) : null}
+      </dl>
+      <p className="muted small">
+        Interview checks at startup and once a day, downloads quietly, and installs when you quit.
+      </p>
+      <span className="eyebrow">{newer ? `WHAT IS NEW IN ${status?.latest}` : "WHAT CHANGED"}</span>
+      <div className={`upd-notes ${hasNotes ? "" : "blank"}`} tabIndex={0}>
+        {hasNotes ? status?.notes : "Release notes are on the release page."}
+      </div>
+      <button type="button" className="quiet" onClick={() => void window.copilot.updates.openReleases()}>
+        View release notes online
+      </button>
     </>
   );
 }

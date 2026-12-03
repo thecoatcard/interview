@@ -26,6 +26,7 @@ import { AudioCapture, type CaptureSource } from "../services/audio/capture";
 import { AnswerCard, RichText, ErrorBoundary } from "./components";
 import { AgentPanel, Clarification } from "./AgentPanel";
 import { FloatingAnswer } from "./FloatingAnswer";
+import { ChatWorkLog, TypingPlaceholder, useTurnTimings } from "./ChatTurn";
 import { UsagePanel } from "./GatewayPanel";
 import { LoginScreen } from "./LoginScreen";
 
@@ -102,6 +103,12 @@ export function App() {
   const [floatingClosing, setFloatingClosing] = useState(false);
   const reducedMotion = useReducedMotion();
   useAppearance(state?.settings.appearance);
+  const turnTimings = useTurnTimings(
+    state?.chat.length ?? 0,
+    !!state?.chatBusy,
+    state?.chat.at(-1)?.role === "model",
+    useContext && (state?.conversationContext.exchanges.length ?? 0) > 0,
+  );
 
   useLayoutEffect(() => {
     mainViewport.current?.scrollTo({
@@ -1156,19 +1163,25 @@ export function App() {
               {state.chat.length ? (
                 state.chat.map((m, i) => (
                   <div key={i} className={`message ${m.role}`}>
-                    <div className="message-label">
-                      {m.role === "user" ? "YOU" : "✦ GEMINI"}
-                    </div>
-                    <RichText
-                      text={
-                        m.text ||
-                        (state.chatBusy && i === state.chat.length - 1
-                          ? "Thinking…"
-                          : "No response received.")
-                      }
-                    />
+                    {m.role === "model" && (
+                      <div className="message-label turn-head">AiMagic</div>
+                    )}
+                    {m.role === "model" && turnTimings[i] && (
+                      <ChatWorkLog
+                        timing={turnTimings[i]}
+                        hasText={!!m.text}
+                        running={state.chatBusy && i === state.chat.length - 1}
+                      />
+                    )}
+                    {m.text ? (
+                      <RichText text={m.text} />
+                    ) : m.role === "model" && state.chatBusy && i === state.chat.length - 1 ? (
+                      <TypingPlaceholder />
+                    ) : (
+                      <RichText text="No response received." />
+                    )}
                     {m.role === "model" && m.text && (
-                      <div className="row" style={{ gap: 12, marginTop: 6 }}>
+                      <div className="row turn-actions">
                         <button
                           className="text-button"
                           onClick={() => copy(m.text)}

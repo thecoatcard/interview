@@ -20,6 +20,7 @@ import {
   Tray,
   Menu,
   nativeImage,
+  shell,
 } from "electron";
 import { join, basename } from "node:path";
 import { readFileSync, statSync } from "node:fs";
@@ -603,6 +604,10 @@ async function boot() {
     "update:status": async () => getUpdateStatus(),
     "update:check": () => checkForUpdatesNow(),
     "update:install": async () => installUpdateNow(),
+    "update:open-releases": async () => {
+      await shell.openExternal("https://github.com/thecoatcard/interview/releases");
+      return true;
+    },
   };
   startAutoUpdate((s) =>
     windows().forEach((w) => w.webContents.send("update:status", s)),

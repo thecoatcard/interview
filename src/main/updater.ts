@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { autoUpdater } from "electron-updater";
 import type { UpdateStatus } from "../shared/contracts";
+import { notesToText } from "./update-notes";
 
 const FIRST_CHECK_MS = 30_000; // let startup finish before touching the network
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000; // one small request a day
@@ -12,6 +13,19 @@ const set = (patch: Partial<UpdateStatus>): void => {
   status = { ...status, ...patch };
   notify(status);
 };
+
+/** Release facts from electron-updater's update info. */
+const learn = (i: {
+  version: string;
+  releaseDate?: string;
+  releaseNotes?: unknown;
+  files?: { size?: number }[];
+}): Partial<UpdateStatus> => ({
+  latest: i.version,
+  releaseDate: i.releaseDate,
+  notes: notesToText(i.releaseNotes),
+  size: i.files?.[0]?.size ? Number(i.files[0].size) : undefined,
+});
 
 export const getUpdateStatus = (): UpdateStatus => status;
 
@@ -42,19 +56,24 @@ export function startAutoUpdate(onChange: (status: UpdateStatus) => void): void 
     set({ state: "checking", message: undefined }),
   );
   autoUpdater.on("update-available", (i) =>
-    set({ state: "downloading", latest: i.version, percent: 0 }),
+    set({ state: "downloading", ...learn(i), checkedAt: Date.now(), percent: 0 }),
   );
   autoUpdater.on("download-progress", (p) =>
-    set({ state: "downloading", percent: Math.round(p.percent) }),
+    set({
+      state: "downloading",
+      percent: Math.round(p.percent),
+      transferred: p.transferred,
+      total: p.total,
+    }),
   );
-  autoUpdater.on("update-not-available", () =>
-    set({ state: "uptodate", latest: undefined }),
+  autoUpdater.on("update-not-available", (i) =>
+    set({ state: "uptodate", ...learn(i), checkedAt: Date.now() }),
   );
   autoUpdater.on("update-downloaded", (i) =>
-    set({ state: "ready", latest: i.version, percent: 100 }),
+    set({ state: "ready", ...learn(i), percent: 100 }),
   );
   autoUpdater.on("error", (e) =>
-    set({ state: "error", message: friendly(e) }),
+    set({ state: "error", message: friendly(e), checkedAt: Date.now() }),
   );
   const check = () => void autoUpdater.checkForUpdates().catch(() => undefined);
   setTimeout(check, FIRST_CHECK_MS).unref();

@@ -548,6 +548,10 @@ test("glass layouts preserve drafts, respect reduced motion and keep compact flo
   ).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowRight");
   await expect(
+    page.getByRole("tab", { name: "Capture & privacy", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Appearance", exact: true }).click();
+  await expect(
     page.getByRole("tab", { name: "Appearance", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
   await page.getByRole("radio", { name: "Solid", exact: true }).check();
