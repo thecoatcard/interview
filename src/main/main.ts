@@ -528,6 +528,8 @@ async function boot() {
         return await (net.fetch as typeof fetch)(input, init);
       }
     } catch (err) {
+      // A cancelled request (a lost race or a user cancel) must not be sent again.
+      if (init?.signal?.aborted) throw err;
       console.warn("net.fetch failed, falling back to global fetch:", err);
     }
     return fetch(input, init);
