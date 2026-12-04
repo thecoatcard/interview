@@ -181,11 +181,11 @@ details[open] > :not(summary) {
 .skeleton {
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.03) 0%,
-    rgba(255, 255, 255, 0.08) 35%,
-    rgba(255, 255, 255, 0.14) 50%,
-    rgba(255, 255, 255, 0.08) 65%,
-    rgba(255, 255, 255, 0.03) 100%
+    rgb(var(--ink-rgb) / 0.03) 0%,
+    rgb(var(--ink-rgb) / 0.08) 35%,
+    rgb(var(--ink-rgb) / 0.14) 50%,
+    rgb(var(--ink-rgb) / 0.08) 65%,
+    rgb(var(--ink-rgb) / 0.03) 100%
   );
   background-size: 250% 100%;
   animation: shimmer-sweep 2s infinite ease-in-out;

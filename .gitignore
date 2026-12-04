@@ -6,3 +6,5 @@ playwright-report/
 .env
 *.log
 *.db*
+
+tests/e2e/_shots/

@@ -1,4 +1,14 @@
 :root {
+  /* Theme-aware helpers: the chrome (sidebar, title bar, bars, toasts) follows the active theme. */
+  --ink-rgb: 255 255 255;
+  --sunken: rgba(0, 0, 0, 0.3);
+  --accent-text: #60a5fa;
+  --ok-text: #4ade80;
+  --warn-text: #facc15;
+  --bad-text: #fca5a5;
+  --danger-bg: #38212af5;
+  --danger-ink: #ffd5d9;
+  --danger-border: #d177884a;
   --canvas: #050913;
   --surface-strength: 0.92;
   --surface: rgb(8 14 25 / var(--surface-strength));
@@ -132,6 +142,15 @@
 
 :root[data-theme="coatcard-light"] {
   color-scheme: light;
+  --ink-rgb: 22 26 44;
+  --sunken: rgba(22, 26, 44, 0.05);
+  --accent-text: #3b44d6;
+  --ok-text: #15803d;
+  --warn-text: #95550a;
+  --bad-text: #b42318;
+  --danger-bg: #fdecec;
+  --danger-ink: #7a1d24;
+  --danger-border: #d1778899;
   --canvas: #f4f6fb;
   --surface: rgb(244 246 251 / var(--surface-strength));
   --surface-raised: #edf0f8;
