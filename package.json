@@ -1,6 +1,6 @@
 {
   "name": "interview-copilot",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "description": "Interview practice desktop copilot using Google Gen AI SDK",
   "main": "dist/main/main.cjs",
   "scripts": {
