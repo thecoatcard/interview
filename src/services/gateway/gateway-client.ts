@@ -558,6 +558,8 @@ export async function verifyOtpAndLogin(
     body: JSON.stringify({
       email: email.trim(),
       otp: otp.trim(),
+      // Own session slot: signing in here never logs the user out of other AiMagic apps.
+      client: "interview",
       ...(options?.referralCode ? { referralCode: options.referralCode } : {}),
     }),
     signal: options?.signal,

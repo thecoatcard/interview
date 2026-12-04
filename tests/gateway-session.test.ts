@@ -113,8 +113,10 @@ describe("gateway session lifecycle", () => {
     const calls: string[] = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method} ${new URL(url).pathname}`);
-      if (url.endsWith("/auth/verify"))
+      if (url.endsWith("/auth/verify")) {
+        expect(JSON.parse(String(init?.body)).client).toBe("interview");
         return json({ token: "legacy-token", user: { email: "a@example.com" } });
+      }
       if (url.endsWith("/auth/v2/installations/session")) {
         expect(
           (init?.headers as Record<string, string>).Authorization,
