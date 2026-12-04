@@ -1174,7 +1174,14 @@ export function App() {
                       />
                     )}
                     {m.text ? (
-                      <RichText text={m.text} />
+                      <RichText
+                        text={m.text}
+                        streaming={
+                          m.role === "model" &&
+                          state.chatBusy &&
+                          i === state.chat.length - 1
+                        }
+                      />
                     ) : m.role === "model" && state.chatBusy && i === state.chat.length - 1 ? (
                       <TypingPlaceholder />
                     ) : (

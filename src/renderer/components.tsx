@@ -1,5 +1,7 @@
 import { Icon, TabBar } from "./ui";
 import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { RichBlock, isRichKind } from "./RichBlock";
 import {
   lazy,
   Suspense,
@@ -110,13 +112,31 @@ export const Code = memo(function Code({
   );
 });
 
-export const RichText = memo(function RichText({ text }: { text: string }) {
+export const RichText = memo(function RichText({
+  text,
+  streaming,
+}: {
+  text: string;
+  /** The answer is still arriving, so charts and diagrams show a placeholder until complete. */
+  streaming?: boolean;
+}) {
   return (
     <div className="markdown">
       <Markdown
+        remarkPlugins={[remarkGfm]}
         components={{
+          table({ children }) {
+            return (
+              <div className="md-table">
+                <table>{children}</table>
+              </div>
+            );
+          },
           code({ children, className }) {
             const value = String(children).replace(/\n$/, "");
+            const kind = /language-(\w+)/.exec(className ?? "")?.[1];
+            if (isRichKind(kind))
+              return <RichBlock kind={kind} code={value} streaming={streaming} />;
             return className || value.includes("\n") ? (
               <Code
                 code={value}

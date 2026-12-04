@@ -5,6 +5,7 @@ import {
   optionsEvaluationPolicy,
   humanSpokenRealismPolicy,
 } from "../services/interview/model-prompts";
+import { visualsPolicy } from "../services/interview/visuals-guide";
 import {
   requiresCodeOutput,
   isCodeDiagnostic,
@@ -1449,7 +1450,9 @@ export class Controller {
                 repair,
               signal,
               this.state.settings.responseMode,
-              fast && allowsTechnicalPreview(question, context)
+              fast &&
+              (this.answers.streamsPreview ||
+                allowsTechnicalPreview(question, context))
                 ? (text) => {
                     // Streaming text is shown only on the newest turn of the panel.
                     if (
@@ -1464,7 +1467,13 @@ export class Controller {
                       this.emit();
                       return;
                     }
-                    if (!safeTechnicalPreview(question, context, text)) return;
+                    // A streamed answer is shown as it is written; the review that follows still
+                    // replaces it if a claim is unsupported.
+                    if (
+                      !this.answers.streamsPreview &&
+                      !safeTechnicalPreview(question, context, text)
+                    )
+                      return;
                     const describedLanguage =
                       requestedProgrammingLanguage(text);
                     if (
@@ -1961,6 +1970,8 @@ export class Controller {
         codingTaskPolicy +
         "\n" +
         chatFormatPolicy +
+        // Floating answers are short cards, so only the main chat gets charts and diagrams.
+        (floating ? "" : "\n" + visualsPolicy) +
         (this.state.settings.humanizeSpeech !== false
           ? "\n" + humanSpokenRealismPolicy
           : "") +

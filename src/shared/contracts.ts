@@ -95,7 +95,7 @@ export const settingsSchema = z.object({
   responseMode: z.enum(["fast", "thorough"]).default("fast"),
   alwaysOnTop: z.boolean().default(true),
   opacity: z.number().min(0.4).max(1).default(1),
-  questionDebounceMs: z.number().int().min(300).max(2000).default(800),
+  questionDebounceMs: z.number().int().min(300).max(2000).default(500),
   systemTray: z.boolean().default(false),
   humanizeSpeech: z.boolean().default(true),
   shortcuts: z

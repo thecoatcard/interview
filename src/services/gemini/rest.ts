@@ -7,6 +7,7 @@ import { withTextFallback, type FallbackNotice } from "./fallback";
 import { reportKeyFailure } from "./key-pool";
 import { mathToText } from "../../shared/math-text";
 import {
+  GatewayError,
   type GatewayClient,
   type GatewayImageInput,
   toGeminiError,
@@ -280,36 +281,48 @@ export class GeminiTextService {
       .map((m) => ({ mimeType: m.image.mimeType, data: m.image.data }));
 
     let streamedLength = 0;
+    const request = {
+      operation: "interview_chat",
+      model: "text_fast",
+      input: {
+        text: last?.text ?? "",
+        ...(system ? { systemInstruction: system } : {}),
+        ...(history.length ? { history } : {}),
+        ...(images.length ? { images } : {}),
+        ...(options?.responseJsonSchema
+          ? { responseFormat: "json" as const }
+          : {}),
+      },
+      tools: [],
+    };
+    const streamOptions = {
+      signal: scoped,
+      onDelta: (chunk: string) => {
+        streamedLength += chunk.length;
+        if (streamedLength > 60000) {
+          throw new GeminiError(
+            "INVALID_RESPONSE",
+            "Chat response exceeded the allowed size.",
+          );
+        }
+        delta(chunk);
+      },
+    };
     try {
-      const result = await this.gateway!.stream(
-        {
-          operation: "interview_chat",
-          model: "text_fast",
-          input: {
-            text: last?.text ?? "",
-            ...(system ? { systemInstruction: system } : {}),
-            ...(history.length ? { history } : {}),
-            ...(images.length ? { images } : {}),
-            ...(options?.responseJsonSchema
-              ? { responseFormat: "json" as const }
-              : {}),
-          },
-          tools: [],
-        },
-        {
-          signal: scoped,
-          onDelta: (chunk) => {
-            streamedLength += chunk.length;
-            if (streamedLength > 60000) {
-              throw new GeminiError(
-                "INVALID_RESPONSE",
-                "Chat response exceeded the allowed size.",
-              );
-            }
-            delta(chunk);
-          },
-        },
-      );
+      let result;
+      try {
+        result = await this.gateway!.stream(request, streamOptions);
+      } catch (first) {
+        // The gateway could not tell whether the first attempt finished. Nothing reached the
+        // screen yet, so one fresh request (new idempotency key) is safe and saves a manual retry.
+        const resend =
+          first instanceof GatewayError &&
+          first.outcomeUnknown &&
+          streamedLength === 0 &&
+          !scoped.aborted;
+        if (!resend) throw first;
+        result = await this.gateway!.stream(request, streamOptions);
+      }
       this.activeModel = result.model_used || "text_fast";
       if (!result.text.trim()) {
         throw new GeminiError(
