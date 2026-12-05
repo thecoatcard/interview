@@ -33,7 +33,10 @@ const api: Bridge = {
     ipcRenderer.on("copilot:action", listener);
     return () => ipcRenderer.removeListener("copilot:action", listener);
   },
+  dictate: () => ipcRenderer.invoke("dictation:start"),
+  cancelDictation: () => ipcRenderer.invoke("dictation:cancel"),
   gateway: {
+    accountUsage: () => ipcRenderer.invoke("gateway:account-usage"),
     requestOtp: (input) => ipcRenderer.invoke("gateway:request-otp", input),
     verifyOtp: (input) => ipcRenderer.invoke("gateway:verify-otp", input),
     logout: () => ipcRenderer.invoke("gateway:logout"),

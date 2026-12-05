@@ -1,3 +1,5 @@
+import { accountUsageSchemas, type AccountUsageDashboard } from "../../shared/contracts";
+import type { ZodType } from "zod";
 import { randomUUID } from "node:crypto";
 import { GeminiError } from "../gemini/errors";
 
@@ -984,6 +986,25 @@ export class GatewayClient {
       this.config.installationId,
       { fetch: this.fetcher, signal },
     );
+  }
+
+  async accountUsage(): Promise<AccountUsageDashboard> {
+    const read = async <T>(path: string, schema: ZodType<T>): Promise<T | null> => {
+      try {
+        const response = await this.fetchWithAutoRefresh((token) =>
+          this.fetcher(this.baseUrl + path, { headers: { Authorization: `Bearer ${token}` } }));
+        return response.ok ? schema.parse(await response.json()) : null;
+      } catch {
+        return null;
+      }
+    };
+    const [account, quota, activity, breakdown] = await Promise.all([
+      read("/v1/users/me", accountUsageSchemas.account),
+      read("/v1/quota", accountUsageSchemas.quota),
+      read("/v1/usage", accountUsageSchemas.activity),
+      read("/v1/usage/services?days=30", accountUsageSchemas.breakdown),
+    ]);
+    return { account, quota, activity, breakdown };
   }
 
   async getUsageSummary(

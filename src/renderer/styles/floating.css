@@ -4,13 +4,10 @@
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  border-radius: 18px;
-  background:
-    radial-gradient(ellipse at 80% 0%, rgba(59, 130, 246, 0.2), transparent 50%),
-    linear-gradient(145deg, rgba(37, 99, 235, 0.1), transparent 45%),
-    var(--surface);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgb(var(--ink-rgb) / 0.12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: radial-gradient(ellipse at 80% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 55%), var(--surface);
+  box-shadow: var(--shadow-panel);
   backdrop-filter: blur(var(--blur, 20px));
   animation: float-panel-enter 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: center top;
@@ -71,29 +68,29 @@
   border: 1px solid rgb(var(--ink-rgb) / 0.09);
   font-size: 11px;
   font-weight: 550;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 .floating .float-status-pill.recording {
   background: rgba(239, 68, 68, 0.12);
   border-color: rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
+  color: var(--bad-text);
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.2);
 }
 .floating .float-status-pill.starting,
 .floating .float-status-pill.silent {
   background: rgba(245, 158, 11, 0.12);
   border-color: rgba(245, 158, 11, 0.35);
-  color: #fde68a;
+  color: var(--warn-text);
 }
 .floating .float-status-pill.paused {
   background: rgba(148, 163, 184, 0.12);
   border-color: rgba(148, 163, 184, 0.28);
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 .floating .float-status-pill.error {
   background: rgba(239, 68, 68, 0.16);
   border-color: rgba(239, 68, 68, 0.42);
-  color: #fecaca;
+  color: var(--bad-text);
 }
 .floating .title-drag .status-dot {
   margin: 0;
@@ -153,7 +150,7 @@
   border-radius: 7px;
   border: 1px solid rgb(var(--ink-rgb) / 0.08);
   background: rgb(var(--ink-rgb) / 0.04);
-  color: #94a3b8;
+  color: var(--text-muted);
   cursor: pointer;
   font-size: 14px;
   transition: all 160ms ease;
@@ -161,7 +158,7 @@
 .floating .window-actions button:hover {
   background: rgb(var(--ink-rgb) / 0.1);
   border-color: rgb(var(--ink-rgb) / 0.18);
-  color: #ffffff;
+  color: var(--accent-ink);
   transform: translateY(-1px);
 }
 .floating .window-actions button:active {
@@ -170,7 +167,7 @@
 .floating .window-actions button.danger:hover {
   background: rgba(239, 68, 68, 0.2);
   border-color: rgba(239, 68, 68, 0.4);
-  color: #f87171;
+  color: var(--bad-text);
 }
 .floating .window-actions .float-start-btn {
   display: inline-flex !important;
@@ -187,7 +184,7 @@
   font-weight: 600 !important;
   background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
   border: 1px solid #60a5fa !important;
-  color: #ffffff !important;
+  color: var(--accent-ink) !important;
   box-shadow: 0 2px 10px rgba(59, 130, 246, 0.4) !important;
   cursor: pointer;
   transition: all 160ms ease;
@@ -258,14 +255,14 @@
   border-radius: 6px;
   font-size: 11px;
   font-weight: 550;
-  color: #94a3b8;
+  color: var(--text-muted);
   background: rgb(var(--ink-rgb) / 0.04);
   border: 1px solid rgb(var(--ink-rgb) / 0.08);
   cursor: pointer;
   transition: all 160ms ease;
 }
 .float-clear:hover:enabled {
-  color: #f87171;
+  color: var(--bad-text);
   background: rgba(239, 68, 68, 0.1);
   border-color: rgba(239, 68, 68, 0.3);
 }
@@ -343,7 +340,7 @@
   letter-spacing: -0.2px;
   margin: 6px 0 0;
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -361,7 +358,7 @@
   border-radius: 4px;
   background: rgba(59, 130, 246, 0.12);
   border: 1px solid rgba(59, 130, 246, 0.25);
-  color: #60a5fa !important;
+  color: var(--accent-text) !important;
   font-size: 9.5px !important;
   font-weight: 650 !important;
   letter-spacing: 0.08em;
@@ -376,13 +373,13 @@
   background: rgba(59, 130, 246, 0.08);
   border: 1px solid rgba(59, 130, 246, 0.2);
   border-radius: 5px;
-  color: #60a5fa;
+  color: var(--accent-text);
   cursor: pointer;
   transition: all 140ms ease;
 }
 .question-expand:hover {
   background: rgba(59, 130, 246, 0.16);
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 .float-copy {
@@ -396,7 +393,7 @@
   gap: 6px;
   font-size: 11px;
   font-weight: 550;
-  color: #94a3b8;
+  color: var(--text-muted);
   background: rgb(var(--ink-rgb) / 0.04);
   border: 1px solid rgb(var(--ink-rgb) / 0.08);
   border-radius: 6px;
@@ -405,7 +402,7 @@
   transition: all 160ms var(--ease-out, ease);
 }
 .float-copy:hover:enabled {
-  color: #ffffff;
+  color: var(--accent-ink);
   background: rgb(var(--ink-rgb) / 0.09);
   border-color: rgb(var(--ink-rgb) / 0.18);
   transform: translateY(-1px);
@@ -432,7 +429,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #60a5fa !important;
+  color: var(--accent-text) !important;
   font-weight: 700 !important;
 }
 .stream-dot {
@@ -495,7 +492,7 @@
   margin-top: 6px;
   font-size: 13.5px;
   line-height: 1.65;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 .float-focus-answer .markdown ul {
   padding-left: 18px;
@@ -528,7 +525,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 /* Code block section */
@@ -545,7 +542,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  background: rgba(15, 23, 42, 0.8);
+  background: var(--surface-reading);
   border-bottom: 1px solid rgb(var(--ink-rgb) / 0.06);
 }
 .float-language-select {
@@ -562,7 +559,7 @@
   background: rgb(var(--ink-rgb) / 0.06);
   border: 1px solid rgb(var(--ink-rgb) / 0.1);
   border-radius: 6px;
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 .float-language-select > svg {
   position: absolute;
@@ -588,21 +585,21 @@
   background: #94a3b8;
 }
 .float-code-status.failed {
-  color: #fca5a5;
+  color: var(--bad-text);
   background: rgba(239, 68, 68, 0.12);
 }
 .float-code-status.failed .status-indicator-dot {
   background: #ef4444;
 }
 .float-code-status.passed {
-  color: #86efac;
+  color: var(--ok-text);
   background: rgba(34, 197, 94, 0.12);
 }
 .float-code-status.passed .status-indicator-dot {
   background: #22c55e;
 }
 .float-code-status.pending {
-  color: #fde047;
+  color: var(--warn-text);
   background: rgba(234, 179, 8, 0.12);
 }
 .float-code-status.pending .status-indicator-dot {
@@ -645,7 +642,7 @@
   font-size: 16px;
   font-weight: 600;
   margin: 6px 0 8px;
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 .float-empty p {
   margin: 0 0 14px;
@@ -667,7 +664,7 @@
   border-radius: 12px;
   background: rgba(59, 130, 246, 0.12);
   border: 1px solid rgba(59, 130, 246, 0.25);
-  color: #a5b4fc;
+  color: var(--accent-text);
   font-size: 11px;
   animation: content-enter 160ms var(--ease) both;
 }
@@ -699,10 +696,10 @@
   padding: 10px 13px;
   font-size: 13px;
   line-height: 1.45;
-  background: rgba(15, 23, 42, 0.7);
+  background: var(--surface-input);
   border: 1px solid rgb(var(--ink-rgb) / 0.12);
   border-radius: 10px;
-  color: #f8fafc;
+  color: var(--text-primary);
   outline: none;
   transition:
     border-color 160ms var(--ease-out, ease),
@@ -710,9 +707,9 @@
     background 160ms ease;
 }
 .float-chat textarea:focus {
-  border-color: #60a5fa;
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
-  background: rgba(15, 23, 42, 0.9);
+  background: var(--surface-input);
 }
 .float-chat-actions {
   display: flex;
@@ -731,7 +728,7 @@
   font-weight: 600 !important;
   background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
   border: 1px solid #60a5fa !important;
-  color: #ffffff !important;
+  color: var(--accent-ink) !important;
   cursor: pointer;
   transition: all 160ms ease;
   box-shadow: 0 2px 10px rgba(59, 130, 246, 0.35);
@@ -756,13 +753,13 @@
   font-weight: 600 !important;
   background: rgba(239, 68, 68, 0.15) !important;
   border: 1px solid rgba(239, 68, 68, 0.35) !important;
-  color: #fca5a5 !important;
+  color: var(--bad-text) !important;
   cursor: pointer;
   transition: all 160ms ease;
 }
 .float-stop-btn:hover {
   background: rgba(239, 68, 68, 0.25) !important;
-  color: #ffffff !important;
+  color: var(--accent-ink) !important;
   transform: translateY(-1px);
   box-shadow: 0 2px 10px rgba(239, 68, 68, 0.35);
 }

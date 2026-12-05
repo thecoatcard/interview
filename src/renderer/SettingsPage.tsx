@@ -335,6 +335,12 @@ export function SettingsForm({
             />
           </label>
           <SwitchRow
+            label="Hide workspace title bar"
+            description="Keep only the page tabs. Drag the space beside them to move the window."
+            checked={appearance.hideWorkspaceTitlebar}
+            onChange={(v) => update("appearance", { ...appearance, hideWorkspaceTitlebar: v })}
+          />
+          <SwitchRow
             label="Reduce motion"
             description="Operating system reduced-motion preferences are always respected."
             checked={appearance.reduceMotion}

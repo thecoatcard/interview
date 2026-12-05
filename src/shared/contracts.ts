@@ -74,6 +74,7 @@ export const appearanceSchema = z.object({
   theme: z.enum(appearanceThemes).default("default"),
   mode: z.enum(["glass", "reduced", "solid"]).default("glass"),
   surfaceStrength: z.number().min(0.82).max(1).default(0.9),
+  hideWorkspaceTitlebar: z.boolean().default(false),
   reduceMotion: z.boolean().default(false),
 });
 export const settingsSchema = z.object({
@@ -81,6 +82,7 @@ export const settingsSchema = z.object({
     theme: "default",
     mode: "glass",
     surfaceStrength: 0.9,
+    hideWorkspaceTitlebar: false,
     reduceMotion: false,
   }),
   defaultCodeLanguage: z.string().trim().min(1).max(100).default("TypeScript"),
@@ -226,6 +228,34 @@ export type GatewaySessionStatus = {
   installationId: string | null;
   secureStorageAvailable: boolean;
 };
+export const accountUsageSchemas = {
+  account: z.object({
+    created_at: z.string().nullish(),
+    status: z.string().optional(),
+    limits: z.object({ max_requests_per_min: z.number().nullish() }).nullish(),
+    usage: z.object({ total_requests: z.number().optional() }).nullish(),
+  }),
+  quota: z.object({
+    used_today: z.number(), limit: z.number().nullable(),
+    remaining: z.number().nullable(), reset_in_seconds: z.number().nullable(),
+  }),
+  activity: z.object({
+    overall: z.object({ avg_latency_ms: z.number().nullish() }).nullable(),
+  }),
+  breakdown: z.object({
+    days: z.number(), total_requests_today: z.number(), total_requests_window: z.number(),
+    services: z.array(z.object({
+      service: z.string(), label: z.string(), requests_today: z.number(), requests_window: z.number(),
+      requests_last_hour: z.number(), observed_tokens: z.number(), estimated_tokens: z.number(),
+      succeeded: z.number(), failed: z.number(), last_used: z.string().nullish(),
+      hourly_limit: z.object({ min_requests: z.number() }).nullish(),
+    })),
+  }),
+};
+export type AccountUsageDashboard = {
+  [K in keyof typeof accountUsageSchemas]: z.infer<(typeof accountUsageSchemas)[K]> | null;
+};
+
 export type GatewayUsageBucket = {
   event_count: number;
   counters: Record<string, number>;
@@ -260,6 +290,7 @@ export type GatewayUsageEventsResponse = {
   next_cursor: string | null;
 };
 export type AppState = {
+  windowMaximized?: boolean;
   activeLiveModel?: string;
   modelNotice?: string;
   agent?: AgentSnapshot;
@@ -341,11 +372,12 @@ export type Command =
   | { type: "clearFloatingHistory" }
   | { type: "retryTurn"; value: string }
   | { type: "resetProfile" }
-  | { type: "window"; value: "minimize" | "close" | "compact" }
+  | { type: "window"; value: "minimize" | "toggleMaximize" | "close" | "compact" }
   | { type: "copy"; value: string };
 export type Result<T = unknown> =
   { ok: true; value: T } | { ok: false; error: string };
 export type GatewayBridge = {
+  accountUsage: () => Promise<Result<AccountUsageDashboard>>;
   requestOtp: (input: {
     gatewayUrl: string;
     email: string;
@@ -402,6 +434,8 @@ export type Bridge = {
   command: <T = unknown>(command: Command) => Promise<Result<T>>;
   onState: (cb: (state: AppState) => void) => () => void;
   onAction: (cb: (action: string) => void) => () => void;
+  dictate: () => Promise<Result<string>>;
+  cancelDictation: () => Promise<Result>;
   gateway: GatewayBridge;
   updates: UpdatesBridge;
 };

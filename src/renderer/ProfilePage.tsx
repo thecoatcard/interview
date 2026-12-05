@@ -54,7 +54,7 @@ export function ProfileForm({
   const resumeText = draft.resume ?? "";
 
   return (
-    <form
+    <form className="profile-workspace"
       onSubmit={(e) => {
         e.preventDefault();
         setSaving(true);
@@ -83,6 +83,11 @@ export function ProfileForm({
             false,
             "Java, Spring Boot, distributed systems",
           )}
+        </div>
+      </div>
+      <div className="card form-card">
+        <h2>Answer preferences</h2>
+        <div className="form-grid">
           {field("language", "Answer language")}
           <label>
             Answer style

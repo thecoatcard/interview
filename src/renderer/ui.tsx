@@ -2,6 +2,9 @@ import { useState, useRef, useEffect, useId, type ReactNode } from "react";
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
+    restore: <><path d="M9 7V5h10v10h-2" /><rect x="5" y="9" width="10" height="10" rx="1" /></>,
+    maximize: <rect x="5" y="5" width="14" height="14" rx="1" />,
+    trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7" />,
     close: <path d="m6 6 12 12M18 6 6 18" />,
     menu: <path d="M4 6h16M4 12h16M4 18h16" />,
     split: (

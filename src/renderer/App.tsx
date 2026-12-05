@@ -86,6 +86,48 @@ export function App() {
   const [question, setQuestion] = useState("");
   const [responseDepth, setResponseDepth] = useState<ResponseDepth>("balanced");
   const [message, setMessage] = useState("");
+  const [dictating, setDictating] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const dictationRequest = useRef<symbol | null>(null);
+  const chatInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (page !== "Manual chat") return;
+    return () => {
+      if (dictationRequest.current) {
+        dictationRequest.current = null;
+        void window.copilot.cancelDictation();
+      }
+      setDictating(false);
+      setVoiceError("");
+    };
+  }, [page]);
+  async function toggleDictation() {
+    if (dictationRequest.current) {
+      dictationRequest.current = null;
+      setDictating(false);
+      await window.copilot.cancelDictation();
+      return;
+    }
+    const request = Symbol();
+    dictationRequest.current = request;
+    setVoiceError("");
+    setDictating(true);
+    try {
+      const result = await window.copilot.dictate();
+      if (dictationRequest.current !== request) return;
+      if (result.ok) {
+        setMessage((draft) => (draft + (draft && !/\s$/.test(draft) ? " " : "") + result.value).slice(0, 12000));
+        chatInput.current?.focus();
+      } else setVoiceError(result.error);
+    } catch {
+      if (dictationRequest.current === request) setVoiceError("Voice typing is unavailable. Try again.");
+    } finally {
+      if (dictationRequest.current === request) {
+        dictationRequest.current = null;
+        setDictating(false);
+      }
+    }
+  }
   const [useContext, setUseContext] = useState(true);
   const [history, setHistory] = useState<SessionRecord[]>([]);
   const [chosenHistory, setChosenHistory] = useState<string>();
@@ -98,7 +140,7 @@ export function App() {
   const pageScroll = useRef<Partial<Record<Page, number>>>({});
   const followChat = useRef(true);
   const [unreadChat, setUnreadChat] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [navigationOpen, setNavigationOpen] = useState(true);
   const [interviewView, setInterviewView] = useState<"split" | "interview" | "chat">("split");
   const [floatingClosing, setFloatingClosing] = useState(false);
   const reducedMotion = useReducedMotion();
@@ -391,7 +433,7 @@ export function App() {
   const submitChat = (event?: FormEvent, retry?: string) => {
     event?.preventDefault();
     const text = retry ?? message;
-    if (!text.trim() || state.chatBusy) return;
+    if (!text.trim() || state.chatBusy || dictationRequest.current) return;
     setLocalError("");
     if (!retry) setMessage("");
     void window.copilot
@@ -467,11 +509,11 @@ export function App() {
       {!isFloating && (
         <button
           type="button"
-          className={`hamburger-btn ${sidebarOpen ? "is-open" : "is-collapsed"}`}
-          aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-          aria-expanded={sidebarOpen}
-          title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-          onClick={() => setSidebarOpen((prev) => !prev)}
+          className={`hamburger-btn ${navigationOpen ? "is-open" : "is-collapsed"}`}
+          aria-label={navigationOpen ? "Collapse sidebar" : "Expand sidebar"}
+          aria-expanded={navigationOpen}
+          title={navigationOpen ? "Collapse sidebar" : "Expand sidebar"}
+          onClick={() => setNavigationOpen((prev) => !prev)}
         >
           <span className="hamburger-box">
             <span className="hamburger-line line-1" />
@@ -491,9 +533,16 @@ export function App() {
             <span>{floatingStatusLabel}</span>
           </span>
         ) : (
-          "INTERVIEW COPILOT"
+          <><img src={new URL("../../assets/interview-copilot.svg", import.meta.url).href} width="20" height="20" alt="" /> INTERVIEW COPILOT</>
         )}
       </span>
+      {!isFloating && (
+        <button className="connection-chip" onClick={() => setPage("Settings")}>
+          <i className={state.hasKey ? "connected" : ""} aria-hidden="true" />
+          {state.hasKey ? "Account connected" : "Sign in to AiMagic"}
+          <span>Manage connection ↗</span>
+        </button>
+      )}
       <div className="window-actions">
         {isFloating && !active && (
           <button
@@ -556,6 +605,15 @@ export function App() {
             onClick={() => void send({ type: "window", value: "minimize" })}
           >
             <Icon name="minimize" size={16} />
+          </button>
+        )}
+        {!isFloating && (
+          <button
+            aria-label="Maximize or restore window"
+            title={state.windowMaximized ? "Restore down" : "Maximize"}
+            onClick={() => void send({ type: "window", value: "toggleMaximize" })}
+          >
+            <Icon name={state.windowMaximized ? "restore" : "maximize"} size={16} />
           </button>
         )}
         <button
@@ -690,17 +748,10 @@ export function App() {
       </div>
     );
   return (
-    <div className={`shell ${sidebarOpen ? "sidebar-open" : "sidebar-collapsed"}`} data-page={page}>
-      {titlebar}
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark">◈</span>
-          <div>
-            Interview<span>copilot</span>
-          </div>
-        </div>
-        <div className="nav-label">WORKSPACE</div>
-        <nav aria-label="Main navigation">
+    <div className="shell" data-page={page}>
+      {!state.settings.appearance?.hideWorkspaceTitlebar && titlebar}
+      {(navigationOpen || state.settings.appearance?.hideWorkspaceTitlebar) && (
+        <nav className="workspace-tabs" aria-label="Main navigation">
           {pages.map(([p]) => (
             <button
               key={p}
@@ -718,17 +769,7 @@ export function App() {
             </button>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="provider-mark">✦</div>
-          <strong>AiMagic Live and Chat</strong>
-          <span>
-            {state.hasKey ? "Account connected" : "Sign in to AiMagic"}
-          </span>
-          <button onClick={() => setPage("Settings")}>
-            Manage connection ↗
-          </button>
-        </div>
-      </aside>
+      )}
       <main
         id="main-content"
         className="main-content"
@@ -745,7 +786,6 @@ export function App() {
         )}
         <div className="page-heading">
           <div>
-            <div className="eyebrow">YOUR INTERVIEW COMPANION</div>
             <h1>{page}</h1>
           </div>
           <button onClick={() => void send({ type: "float" })}>
@@ -1107,7 +1147,8 @@ export function App() {
           </>
         )}
         {page === "Manual chat" && (
-          <section className="card chat-panel">
+          <section className="manual-workspace">
+            <div className="chat-panel manual-thread">
             {state.conversationContext.exchanges.length > 0 && (
               <div className="remembered-context" role="note">
                 <div className="section-heading">
@@ -1139,17 +1180,6 @@ export function App() {
                 </span>
               </div>
             )}
-            <div className="section-heading">
-              <div>
-                <h2>Manual chat</h2>
-                <span className="muted small">
-                  Chat works independently of audio capture
-                </span>
-              </div>
-              <button onClick={() => void send({ type: "clearChat" })}>
-                Clear conversation
-              </button>
-            </div>
             <div
               className="messages"
               ref={chatViewport}
@@ -1218,20 +1248,16 @@ export function App() {
                 ))
               ) : (
                 <div className="empty chat-empty">
-                  <span className="empty-icon">✦</span>
-                  <h2>What would you like to understand?</h2>
-                  <p>
-                    Ask a technical question, work through a solution, or
-                    practice a personal response.
-                  </p>
+                  <h2>What would you like to practice?</h2>
                   <div className="suggestions">
                     {[
-                      "Explain database indexing with an example.",
-                      "Help me practice a system design interview.",
-                      "How should I structure a behavioral answer?",
-                    ].map((t) => (
-                      <button key={t} onClick={() => setMessage(t)}>
-                        {t} ↗
+                      ["code", "Technical question", "Explain database indexing with an example."],
+                      ["split", "System design", "Help me practice a system design interview."],
+                      ["Profile", "Behavioral interview", "How should I structure a behavioral answer?"],
+                    ].map(([icon, label, prompt]) => (
+                      <button key={label} onClick={() => setMessage(prompt)}>
+                        <Icon name={icon} size={18} />
+                        <span><strong>{label}</strong><small>{prompt}</small></span>
                       </button>
                     ))}
                   </div>
@@ -1255,16 +1281,10 @@ export function App() {
               </button>
             )}
             <div className="chat-footer">
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={useContext}
-                  onChange={(e) => setUseContext(e.target.checked)}
-                />
-                Use remembered question and interview context
-              </label>
               <form className="composer" onSubmit={submitChat}>
                 <textarea
+                  ref={chatInput}
+                  rows={2}
                   aria-label="Chat message"
                   placeholder="Ask a question or dig a little deeper…"
                   value={message}
@@ -1281,6 +1301,35 @@ export function App() {
                     }
                   }}
                 />
+                <div className="composer-capsule">
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label="Use remembered question and interview context"
+                      checked={useContext}
+                      onChange={(e) => setUseContext(e.target.checked)}
+                    />
+                    Interview context
+                  </label>
+                  <button
+                    type="button"
+                    aria-label="Clear conversation"
+                    title="Clear conversation"
+                    onClick={() => void send({ type: "clearChat" })}
+                  >
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
+                <div className="composer-actions">
+                  {state.platform === "win32" && (
+                    <button type="button" className="dictation-button"
+                      aria-label={dictating ? "Cancel voice typing" : "Start voice typing"}
+                      aria-pressed={dictating}
+                      title={dictating ? "Cancel voice typing" : "Dictate a phrase using your microphone"}
+                      onClick={() => void toggleDictation()}>
+                      <Icon name={dictating ? "stop" : "mic"} size={16} />
+                    </button>
+                  )}
                 {state.chatBusy ? (
                   <button
                     type="button"
@@ -1289,11 +1338,14 @@ export function App() {
                     Cancel
                   </button>
                 ) : (
-                  <button className="primary" disabled={!message.trim()}>
+                  <button className="primary" disabled={!message.trim() || dictating}>
                     Send ↑
                   </button>
                 )}
+                </div>
               </form>
+              {dictating && <p role="status">Listening… Pause after your phrase to add it to the draft.</p>}
+              {voiceError && <p role="alert">{voiceError}</p>}
               {!state.chatBusy &&
                 error &&
                 state.chat.some((m) => m.role === "user") && (
@@ -1318,6 +1370,7 @@ export function App() {
                   ? "Recent contextual follow-ups are saved locally."
                   : "Chat and question context stay in memory only."}
               </p>
+            </div>
             </div>
           </section>
         )}
@@ -1387,7 +1440,7 @@ export function App() {
         </div>
         {page === "Usage" && state.gatewaySession && (
           <ErrorBoundary fallbackTitle="Usage unavailable">
-            <UsagePanel session={state.gatewaySession} />
+            <UsagePanel key={state.gatewaySession.installationId ?? state.gatewaySession.email} session={state.gatewaySession} />
           </ErrorBoundary>
         )}
         {page === "History" && (

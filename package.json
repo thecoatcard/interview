@@ -1,12 +1,13 @@
 {
   "name": "interview-copilot",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "description": "Interview practice desktop copilot using Google Gen AI SDK",
   "main": "dist/main/main.cjs",
   "scripts": {
     "dev": "npm run build:desktop && concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && electron . --dev\"",
     "build:desktop": "node scripts/build.mjs",
     "build": "npm run typecheck && vite build && npm run build:desktop",
+    "prestart": "npm run build:desktop && vite build",
     "start": "electron .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -38,6 +39,7 @@
       "output": "release"
     },
     "files": [
+      "assets/interview-copilot.png",
       "dist/main/**/*",
       "dist/preload/**/*",
       "dist/renderer/**/*",
@@ -60,13 +62,18 @@
       "node_modules/typescript/**/*"
     ],
     "win": {
+      "icon": "assets/interview-copilot.ico",
       "target": "nsis"
     },
     "nsis": {
+      "installerIcon": "assets/interview-copilot.ico",
+      "uninstallerIcon": "assets/interview-copilot.ico",
+      "installerHeaderIcon": "assets/interview-copilot.ico",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
+      "icon": "assets/interview-copilot.icns",
       "category": "public.app-category.productivity",
       "target": [
         {

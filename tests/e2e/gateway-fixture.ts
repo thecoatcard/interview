@@ -53,7 +53,7 @@ async function startGateway(): Promise<{ server: Server; url: string }> {
         });
       }
       if (request.url === "/auth/v2/installations/logout") return send(204, {});
-      if (request.url?.startsWith("/v1/ai/")) {
+      if (request.url?.startsWith("/v1/")) {
         if (
           ![
             "Bearer e2e-access-token",
@@ -64,6 +64,23 @@ async function startGateway(): Promise<{ server: Server; url: string }> {
         }
         const path = request.url.split("?")[0];
         if (request.method === "GET") {
+          if (path === "/v1/users/me") return send(200, {
+            created_at: "2026-11-01", status: "active",
+            limits: { max_requests_per_min: 12 }, usage: { total_requests: 42 },
+          });
+          if (path === "/v1/quota") return send(200, {
+            used_today: 3, limit: 10, remaining: 7, reset_in_seconds: 1800,
+          });
+          if (path === "/v1/usage") return send(200, { overall: { avg_latency_ms: 800 } });
+          if (path === "/v1/usage/services") return send(200, {
+            days: 30, total_requests_today: 3, total_requests_window: 42,
+            services: [{
+              service: "interview", label: "Interview Copilot", requests_today: 3, requests_window: 42,
+              requests_last_hour: 2, observed_tokens: 550, estimated_tokens: 8,
+              succeeded: 40, failed: 2, last_used: "2026-12-01T12:00:00Z",
+              hourly_limit: { min_requests: 15 },
+            }],
+          });
           if (path === "/v1/ai/status")
             return send(200, {
               status: "available",
@@ -86,14 +103,21 @@ async function startGateway(): Promise<{ server: Server; url: string }> {
                 },
               ],
             });
-          if (path === "/v1/ai/usage")
+          if (path === "/v1/ai/usage") {
+            const query = new URL(request.url!, "http://localhost").searchParams;
+            const from = query.get("from") ?? "";
+            const to = query.get("to") ?? "";
+            const duration = Date.parse(to) - Date.parse(from);
+            if (!(from.endsWith("Z") && to.endsWith("Z") && duration > 0 && duration <= 31 * 86400000))
+              return send(400, { code: "INVALID_REQUEST", error: "Invalid usage window" });
             return send(200, {
-              from: "2026-12-01",
-              to: "2026-12-02",
+              from,
+              to,
               observed: { event_count: 0, counters: {} },
               estimated: { event_count: 0, counters: {} },
               missing: { event_count: 1 },
             });
+          }
           if (path === "/v1/ai/usage/events")
             return send(200, {
               events: [

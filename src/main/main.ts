@@ -1,3 +1,4 @@
+import { dictate, cancelDictation } from "./dictation";
 import dns from "node:dns";
 try {
   dns.setDefaultResultOrder?.("ipv4first");
@@ -77,9 +78,11 @@ const broadcast = (state: AppState) =>
     // A growing conversation is sent only when it changes, not on each diagnostic/audio event.
     w.webContents.send(
       "copilot:state",
-      sentHistory.get(w) === state.floatingHistory
-        ? { ...state, floatingHistory: undefined }
-        : state,
+      {
+        ...state,
+        windowMaximized: w.isMaximized(),
+        floatingHistory: sentHistory.get(w) === state.floatingHistory ? undefined : state.floatingHistory,
+      },
     );
     sentHistory.set(w, state.floatingHistory);
   });
@@ -139,6 +142,7 @@ async function createWindow(isFloat = false) {
   const inTray = !!controller?.state?.settings?.systemTray;
   const key = isFloat ? "floatBounds" : "mainBounds";
   const w = new BrowserWindow({
+    icon: appIconPath(),
     ...restoreBounds(
       key,
       isFloat ? { width: 520, height: 680 } : { width: 1240, height: 860 },
@@ -164,7 +168,15 @@ async function createWindow(isFloat = false) {
     },
   });
   if (isFloat) floating = w;
-  else mainWindow = w;
+  else {
+    mainWindow = w;
+    w.on("maximize", () => broadcast(controller.state));
+    w.on("unmaximize", () => broadcast(controller.state));
+    w.on("hide", cancelDictation);
+    w.on("minimize", cancelDictation);
+    w.on("closed", cancelDictation);
+    w.webContents.on("render-process-gone", cancelDictation);
+  }
   if (isFloat) {
     w.on("show", () => controller.setFloatingVisible(true));
     w.on("hide", () => controller.setFloatingVisible(false));
@@ -238,11 +250,8 @@ async function showFloat() {
   floating?.show();
   floating?.focus();
 }
-const TRAY_ICON_DATA =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAQklEQVR4nGNgGNSgYsv//yBMkWayDEHXTJIhuDQTZQghzXgNIVYzTkMoNoBiL1AlEAkZQpRmXIaQpBndELI00w0AALMlCdhOuQj1AAAAAElFTkSuQmCC";
-
-function getTrayIcon() {
-  return nativeImage.createFromDataURL(TRAY_ICON_DATA);
+function appIconPath() {
+  return join(app.getAppPath(), "assets", "interview-copilot.png");
 }
 
 function updateTrayAndTaskbar() {
@@ -256,7 +265,7 @@ function updateTrayAndTaskbar() {
   if (inTray) {
     if (!appTray) {
       try {
-        appTray = new Tray(getTrayIcon());
+        appTray = new Tray(nativeImage.createFromPath(appIconPath()).resize({ width: 16, height: 16 }));
         appTray.setToolTip("Interview Copilot");
         const contextMenu = Menu.buildFromTemplate([
           {
@@ -428,7 +437,13 @@ async function nativeCommand(
     case "window": {
       const window = BrowserWindow.fromWebContents(sender);
       if (!window) return;
-      switch (z.enum(["minimize", "close", "compact"]).parse(command.value)) {
+      switch (z.enum(["minimize", "toggleMaximize", "close", "compact"]).parse(command.value)) {
+        case "toggleMaximize":
+          if (window === mainWindow) {
+            if (window.isMaximized()) window.unmaximize();
+            else window.maximize();
+          }
+          break;
         case "minimize":
           if (window === mainWindow && controller.state.settings.systemTray) {
             window.hide();
@@ -589,6 +604,8 @@ async function boot() {
     }
   });
   const gatewayHandlers = {
+    "dictation:start": dictate,
+    "dictation:cancel": async () => cancelDictation(),
     "gateway:request-otp": (i: { gatewayUrl: string; email: string }) =>
       gatewaySession.requestOtp(i.gatewayUrl, i.email),
     "gateway:verify-otp": (i: {
@@ -599,6 +616,10 @@ async function boot() {
     }) => gatewaySession.verifyOtp(i.gatewayUrl, i.email, i.otp, i.referralCode),
     "gateway:logout": () => gatewaySession.logout(),
     "gateway:session-status": () => gatewaySession.status(),
+    "gateway:account-usage": async () => {
+      gatewaySession.assertSignedIn();
+      return gatewaySession.client.accountUsage();
+    },
     "gateway:usage-summary": (i?: { from?: string; to?: string }) =>
       gatewaySession.usageSummary(i),
     "gateway:usage-events": (i?: { limit?: number; cursor?: string }) =>
@@ -709,7 +730,7 @@ async function boot() {
   ipcMain.handle("copilot:state", (event) => {
     if (!trusted(event.sender.id, event.senderFrame?.url ?? ""))
       throw new Error("Untrusted sender.");
-    return controller.state;
+    return { ...controller.state, windowMaximized: BrowserWindow.fromWebContents(event.sender)?.isMaximized() };
   });
   ipcMain.handle("copilot:command", async (event, raw): Promise<Result> => {
     if (
