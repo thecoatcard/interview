@@ -106,7 +106,7 @@ describe("AiMagicBackend Gateway HTTP client & service integration", () => {
     });
     const method = scenario.startsWith("generate") ? "generate" : "stream";
     await expect(gateway[method]({ operation: "interview_chat", input: { text: "test" } })).rejects.toMatchObject({
-      code: "OUTCOME_UNKNOWN", retryable: false, requestId: id, message: expect.stringContaining("SUCCEEDED"),
+      code: "OUTCOME_UNKNOWN", retryable: false, requestId: id, message: expect.stringContaining("Gateway completed the request"),
     });
     expect(calls).toEqual([`/v1/ai/${method}`, `/v1/ai/requests/${id}`]);
   });

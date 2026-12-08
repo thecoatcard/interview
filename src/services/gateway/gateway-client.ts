@@ -1246,7 +1246,17 @@ export class GatewayClient {
       }
       const status = await response.json();
       if (status?.request_id !== error.requestId || typeof status.state !== "string") return error;
-      return new GatewayError("OUTCOME_UNKNOWN", `Gateway request state: ${status.state}. The answer was unavailable.`, { requestId: error.requestId });
+      const state = status.state;
+      if (state === "SUCCEEDED") {
+        return new GatewayError("OUTCOME_UNKNOWN", "Gateway completed the request but no answer was received. Try sending your message again.", { requestId: error.requestId });
+      }
+      if (state === "FAILED") {
+        return new GatewayError("PROVIDER_FAILED", "The AI provider could not complete this request. Try again, or use a shorter question.", { requestId: error.requestId });
+      }
+      if (state === "CANCELLED") {
+        return new GatewayError("REQUEST_CANCELLED", "The request was cancelled before completion. Try sending your message again.", { requestId: error.requestId });
+      }
+      return new GatewayError("OUTCOME_UNKNOWN", `Gateway request outcome is unknown (state: ${state}). Try sending your message again.`, { requestId: error.requestId });
     } catch {
       return error;
     }
