@@ -7,6 +7,7 @@ on:
       - '.github/workflows/windows-update-candidate.yml'
       - 'package.json'
       - 'package-lock.json'
+      - 'scripts/verify-windows-upgrade.mjs'
   workflow_dispatch:
 
 permissions:
@@ -61,3 +62,7 @@ jobs:
             release/Interview-Copilot-Setup-*-x64.exe.blockmap
             release/latest.yml
           if-no-files-found: error
+
+      - name: Verify installed 0.8.6 upgrade via loopback
+        timeout-minutes: 12
+        run: node scripts/verify-windows-upgrade.mjs
