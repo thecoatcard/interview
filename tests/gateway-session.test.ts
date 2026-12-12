@@ -109,6 +109,66 @@ describe("gateway sign-in gate", () => {
 });
 
 describe("gateway session lifecycle", () => {
+  it("sends restored credentials only to the selected gateway for status and streamed chat", async () => {
+    const gatewayUrl = "http://127.0.0.1:3456";
+    const calls: string[] = [];
+    const manager = makeManager(async (url, init) => {
+      calls.push(String(url));
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer old-access");
+      if (String(url).endsWith("/status")) return json({ status: "available" });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ operation: "interview_chat", input: { text: "Hi" } });
+      return new Response('event: delta\ndata: {"text":"hello"}\n\nevent: completed\ndata: {}\n\n', {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }, makeVault({ ...stored, gatewayUrl }));
+    await manager.init();
+    await manager.client.status();
+    const result = await manager.client.stream({ operation: "interview_chat", input: { text: "Hi" } });
+    expect(result.text).toBe("hello");
+    expect(calls).toEqual([gatewayUrl + "/v1/ai/status", gatewayUrl + "/v1/ai/stream"]);
+  });
+
+  it("reuses one rotation when an older status request returns a late 401", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    let rotations = 0;
+    const manager = makeManager(async (url, init) => {
+      if (String(url).endsWith("/refresh")) {
+        rotations++;
+        return json({ access_token: "rotated", refresh_token: "next" });
+      }
+      if (new Headers(init?.headers).get("Authorization") === "Bearer old-access") {
+        started.resolve();
+        return pending.promise;
+      }
+      return json({ status: "available" });
+    }, makeVault(stored));
+    await manager.init();
+    const status = manager.client.status();
+    await started.promise;
+    await manager.refreshNow();
+    pending.resolve(json({ error: "expired" }, 401));
+    expect(await status).toMatchObject({ status: "available" });
+    expect(rotations).toBe(1);
+  });
+
+  it("discards an in-flight rotation completed after logout", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    const manager = makeManager(async (url) => {
+      if (String(url).endsWith("/logout")) return json({ logged_out: true });
+      started.resolve();
+      return pending.promise;
+    }, makeVault(stored));
+    await manager.init();
+    const rotation = manager.refreshNow();
+    await started.promise;
+    await manager.logout();
+    pending.resolve(json({ access_token: "stale", refresh_token: "stale" }));
+    await expect(rotation).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(manager.client.resolveAccessToken()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   it("logs in with OTP, stores the session only through the vault, and never returns tokens", async () => {
     const calls: string[] = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
