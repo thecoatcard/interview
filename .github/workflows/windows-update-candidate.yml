@@ -1,0 +1,63 @@
+name: Windows update candidate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-update-candidate.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-update-candidate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package:win -- --x64 --publish never
+      - name: Verify installer and update manifest
+        shell: pwsh
+        run: |
+          @'
+          const assert = require('node:assert/strict');
+          const { createHash } = require('node:crypto');
+          const { createReadStream, readFileSync, statSync } = require('node:fs');
+          const { load } = require('js-yaml');
+          const { version } = require('./package.json');
+          const name = 'Interview-Copilot-Setup-' + version + '-x64.exe';
+          const path = 'release/' + name;
+          const manifest = load(readFileSync('release/latest.yml', 'utf8'));
+          const file = manifest.files?.[0];
+          assert.equal(manifest.version, version);
+          assert.equal(manifest.path, name);
+          assert.equal(manifest.files.length, 1);
+          assert.equal(file.url, name);
+          assert.equal(file.size, statSync(path).size);
+          assert.ok(statSync(path + '.blockmap').size > 0);
+          (async () => {
+            const hash = createHash('sha512');
+            for await (const chunk of createReadStream(path)) hash.update(chunk);
+            const digest = hash.digest('base64');
+            assert.equal(file.sha512, digest);
+            assert.equal(manifest.sha512, digest);
+            console.log('Verified ' + name + ', blockmap and latest.yml');
+          })().catch((err) => { console.error(err); process.exitCode = 1; });
+          '@ | node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-update-candidate
+          path: |
+            release/Interview-Copilot-Setup-*-x64.exe
+            release/Interview-Copilot-Setup-*-x64.exe.blockmap
+            release/latest.yml
+          if-no-files-found: error
