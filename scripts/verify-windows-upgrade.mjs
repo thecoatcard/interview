@@ -104,12 +104,16 @@ try {
   assert.equal(identity.packaged, true, "baseline must be packaged");
   const marker = join(identity.path, markerName);
   await writeFile(marker, "retained");
-  const checked = await page.evaluate(() => globalThis.copilot.updates.check());
+  const checkResult = await page.evaluate(() => globalThis.copilot.updates.check());
+  assert.ok(checkResult.ok, checkResult.error);
+  const checked = checkResult.value;
   console.log("Check returned:", checked.state, checked.version, checked.latest ?? "(no latest)");
   let last = "";
   try {
     await until(async () => {
-      const status = await page.evaluate(() => globalThis.copilot.updates.status());
+      const result = await page.evaluate(() => globalThis.copilot.updates.status());
+      assert.ok(result.ok, result.error);
+      const status = result.value;
       const summary = JSON.stringify({ state: status.state, version: status.version, latest: status.latest, message: status.message });
       if (summary !== last) console.log("Updater:", summary);
       last = summary;
