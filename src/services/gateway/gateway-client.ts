@@ -726,12 +726,16 @@ export async function getUsageEvents(
 }
 
 export class GatewayClient {
-  readonly baseUrl: string;
+  // The session manager restores the selected gateway after construction.
+  get baseUrl(): string {
+    return normalizeGatewayBaseUrl(this.config.gatewayUrl);
+  }
   readonly config: GatewayConfig;
   private readonly fetcher: typeof fetch;
   private overrideAccessToken?: string;
   private overrideRefreshToken?: string;
-  private refreshInFlight: Promise<string> | null = null;
+  private refreshInFlight: Promise<GatewayRefreshResponse> | null = null;
+  private sessionVersion = 0;
   private active = 0;
   private waiting: Array<() => void> = [];
   private warm = false;
@@ -741,7 +745,6 @@ export class GatewayClient {
 
   constructor(config: GatewayConfig) {
     this.config = config;
-    this.baseUrl = normalizeGatewayBaseUrl(config.gatewayUrl);
     this.fetcher = config.fetch ?? fetch;
   }
 
@@ -819,8 +822,10 @@ export class GatewayClient {
     signal?: AbortSignal,
   ): Promise<Response> {
     const delays = this.config.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    const version = this.sessionVersion;
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
+      this.assertCurrentSession(version);
       let failure: GatewayError;
       try {
         const response = await this.fetchWithAutoRefresh(execute, signal);
@@ -873,9 +878,16 @@ export class GatewayClient {
 
   /** Drops cached rotated tokens so the config getters are the source of truth again. */
   resetTokens(): void {
+    this.sessionVersion++;
     this.overrideAccessToken = undefined;
     this.overrideRefreshToken = undefined;
     this.refreshInFlight = null;
+  }
+
+  private assertCurrentSession(version: number): void {
+    if (version !== this.sessionVersion) {
+      throw new GatewayError("UNAUTHORIZED", "Gateway session changed.", { status: 401 });
+    }
   }
 
   canRefresh(): boolean {
@@ -886,9 +898,15 @@ export class GatewayClient {
   }
 
   async refreshAccessToken(signal?: AbortSignal): Promise<string> {
+    return (await this.refreshSession(signal)).access_token;
+  }
+
+  async refreshSession(signal?: AbortSignal): Promise<GatewayRefreshResponse> {
     if (this.refreshInFlight) return this.refreshInFlight;
+    const version = this.sessionVersion;
     const task = (async () => {
       const refreshToken = await this.resolveRefreshToken();
+      this.assertCurrentSession(version);
       if (!refreshToken) {
         throw new GatewayError(
           "UNAUTHORIZED",
@@ -903,6 +921,7 @@ export class GatewayClient {
           this.config.installationId,
           { fetch: this.fetcher, signal },
         );
+        this.assertCurrentSession(version);
         this.overrideAccessToken = rotated.access_token;
         this.overrideRefreshToken = rotated.refresh_token;
         await this.config.onTokensRefreshed?.({
@@ -912,9 +931,11 @@ export class GatewayClient {
           user: rotated.user,
           accessExpiresIn: rotated.access_expires_in,
         });
-        return rotated.access_token;
+        this.assertCurrentSession(version);
+        return rotated;
       } catch (error) {
         if (
+          this.sessionVersion === version &&
           error instanceof GatewayError &&
           (error.status === 401 || error.status === 403)
         ) {
@@ -937,44 +958,25 @@ export class GatewayClient {
     execute: (token: string) => Promise<Response>,
     signal?: AbortSignal,
   ): Promise<Response> {
+    const version = this.sessionVersion;
     const token = await this.resolveAccessToken();
+    this.assertCurrentSession(version);
     let response = await execute(token);
     if (response.status === 401 && this.canRefresh()) {
       const refreshToken = await this.resolveRefreshToken();
       if (refreshToken) {
         await response.body?.cancel().catch(() => {});
-        const freshToken = await this.refreshAccessToken(signal);
+        // A slower request can return 401 after another request has already
+        // rotated the single-use refresh token. Retry with that access token.
+        const current = await this.resolveAccessToken();
+        this.assertCurrentSession(version);
+        const freshToken = current === token ? await this.refreshAccessToken(signal) : current;
+        this.assertCurrentSession(version);
+        signal?.throwIfAborted();
         response = await execute(freshToken);
       }
     }
     return response;
-  }
-
-  async refreshSession(signal?: AbortSignal): Promise<GatewayRefreshResponse> {
-    const refreshToken = await this.resolveRefreshToken();
-    if (!refreshToken) {
-      throw new GatewayError(
-        "UNAUTHORIZED",
-        "Missing gateway refresh token.",
-        { status: 401 },
-      );
-    }
-    const rotated = await refreshSession(
-      this.baseUrl,
-      refreshToken,
-      this.config.installationId,
-      { fetch: this.fetcher, signal },
-    );
-    this.overrideAccessToken = rotated.access_token;
-    this.overrideRefreshToken = rotated.refresh_token;
-    await this.config.onTokensRefreshed?.({
-      accessToken: rotated.access_token,
-      refreshToken: rotated.refresh_token,
-      installationId: rotated.installation_id ?? this.config.installationId,
-      user: rotated.user,
-          accessExpiresIn: rotated.access_expires_in,
-    });
-    return rotated;
   }
 
   async logoutSession(signal?: AbortSignal): Promise<void> {

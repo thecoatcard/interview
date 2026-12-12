@@ -930,7 +930,7 @@ test("desktop startup, validation, profile persistence, chat errors and floating
   ).toBe(true);
   const floating = app.windows()[1];
   await expect(floating.getByLabel("Chat follow-up")).toBeVisible();
-  await expect(floating.getByLabel("Capture stopped")).toBeVisible();
+  await expect(floating.getByRole("button", { name: "Start live interview session" })).toBeEnabled();
   await expect(
     floating.getByRole("region", { name: "Question and answer" }),
   ).toBeVisible();
