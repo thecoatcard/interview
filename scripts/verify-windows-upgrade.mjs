@@ -68,11 +68,20 @@ const server = createServer(async (req, res) => {
   try {
     const { size } = await stat(file);
     seen.add(name);
-    // Full-file response is intentional: this checks the updater's download and install,
-    // not GitHub CDN behavior or differential transfer.
-    res.writeHead(200, { "Content-Length": size, "Content-Type": "application/octet-stream" });
+    const match = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+    const start = match ? Number(match[1]) : 0;
+    const end = match && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (start > end || end >= size || (req.headers.range && !match)) {
+      res.writeHead(416, { "Content-Range": "bytes */" + size }).end();
+      return;
+    }
+    const status = match ? 206 : 200;
+    if (status === 200) console.log(req.method + " /" + name + " -> 200");
+    const headers = { "Content-Length": end - start + 1, "Content-Type": "application/octet-stream", "Accept-Ranges": "bytes" };
+    if (match) headers["Content-Range"] = "bytes " + start + "-" + end + "/" + size;
+    res.writeHead(status, headers);
     if (req.method === "HEAD") res.end();
-    else createReadStream(file).on("error", () => res.destroy()).pipe(res);
+    else createReadStream(file, { start, end }).on("error", () => res.destroy()).pipe(res);
   } catch {
     res.writeHead(500).end();
   }
@@ -86,21 +95,30 @@ try {
   assert.match(await readFile(feedConfig, "utf8"), /provider:\s*github/);
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const feed = "http://127.0.0.1:" + server.address().port;
-  await writeFile(feedConfig, "provider: generic\nurl: " + feed + "\nupdaterCacheDirName: interview-copilot-upgrade-ci\n");
+  await writeFile(feedConfig, "provider: generic\nurl: " + feed + "\nuseMultipleRangeRequest: false\nupdaterCacheDirName: interview-copilot-upgrade-ci\n");
   activeApp = await electron.launch({ executablePath: exe, timeout: 35_000 });
   const page = await activeApp.firstWindow({ timeout: 35_000 });
   await page.waitForFunction(() => Boolean(globalThis.copilot?.updates));
-  const identity = await activeApp.evaluate(({ app }) => ({ version: app.getVersion(), path: app.getPath("userData") }));
+  const identity = await activeApp.evaluate(({ app }) => ({ version: app.getVersion(), path: app.getPath("userData"), packaged: app.isPackaged }));
   assert.equal(identity.version, baseline);
+  assert.equal(identity.packaged, true, "baseline must be packaged");
   const marker = join(identity.path, markerName);
   await writeFile(marker, "retained");
-  const check = page.evaluate(() => globalThis.copilot.updates.check());
-  await check;
-  await until(async () => {
-    const status = await page.evaluate(() => globalThis.copilot.updates.status());
-    if (status.state === "error") throw new Error(status.message ?? "update check failed");
-    return status.state === "ready" && status.latest === candidate;
-  }, "0.8.7 update download", 150_000);
+  const checked = await page.evaluate(() => globalThis.copilot.updates.check());
+  console.log("Check returned:", checked.state, checked.version, checked.latest ?? "(no latest)");
+  let last = "";
+  try {
+    await until(async () => {
+      const status = await page.evaluate(() => globalThis.copilot.updates.status());
+      const summary = JSON.stringify({ state: status.state, version: status.version, latest: status.latest, message: status.message });
+      if (summary !== last) console.log("Updater:", summary);
+      last = summary;
+      if (["error", "unavailable", "uptodate"].includes(status.state)) throw new Error("Unexpected baseline updater reply: " + summary);
+      return status.state === "ready" && status.latest === candidate;
+    }, "0.8.7 update download", 150_000);
+  } finally {
+    console.log("Loopback files requested:", [...seen].join(", ") || "(none)");
+  }
   assert.ok(seen.has("latest.yml") && seen.has(candidateName), "loopback feed served manifest and installer");
   console.log("0.8.6 updater downloaded and verified exact " + candidate + " bytes.");
   // A normal quit exercises the shipping autoInstallOnAppQuit path in silent mode.
