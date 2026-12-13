@@ -6,6 +6,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 jobs:
   build-mac:
     name: Build macOS (DMG & ZIP)
@@ -13,6 +16,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -23,11 +28,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compile application
-        run: npm run build
-
       - name: Package macOS binaries
-        run: npm run package:mac
+        run: npm run package:mac -- --publish never
+
+      - name: Verify both macOS architectures
+        run: |
+          version=$(node -p "require('./package.json').version")
+          for arch in arm64 x64; do
+            for ext in dmg zip; do
+              test -s "release/Interview-Copilot-Setup-${version}-${arch}.${ext}" || exit 1
+            done
+          done
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
@@ -44,6 +55,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -54,18 +67,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compile application
-        run: npm run build
+      - name: Package Windows installer
+        run: npm run package:win -- --x64 --publish never
 
-      - name: Package Windows binaries
+      - name: Package Windows portable executable
+        run: npm run package:portable -- --x64 --publish never -c.directories.output=release/portable
+
+      - name: Verify distinct Windows executables
+        shell: pwsh
         run: |
-          npm run package:win
-          npm run package:portable
+          $version = node -p "require('./package.json').version"
+          $file = "Interview-Copilot-Setup-$version-x64.exe"
+          $installer = Get-Item -LiteralPath "release/$file" -ErrorAction Stop
+          $portable = Get-Item -LiteralPath "release/portable/$file" -ErrorAction Stop
+          if (!$installer.Length -or !$portable.Length -or
+              (Get-FileHash $installer.FullName).Hash -eq (Get-FileHash $portable.FullName).Hash) {
+            throw 'Expected two distinct, non-empty Windows binaries.'
+          }
+          Move-Item -LiteralPath $portable.FullName -Destination "release/Interview-Copilot-Portable-$version-x64.exe"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-binaries
-          path: release/*.exe
+          path: |
+            release/Interview-Copilot-Setup-*-x64.exe
+            release/Interview-Copilot-Portable-*-x64.exe
           if-no-files-found: error
-
