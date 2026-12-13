@@ -71,20 +71,25 @@ jobs:
         run: npm run package:win -- --x64 --publish never
 
       - name: Package Windows portable executable
-        run: npm run package:portable -- --x64 --publish never -c.directories.output=release/portable
-
-      - name: Verify distinct Windows executables
         shell: pwsh
         run: |
           $version = node -p "require('./package.json').version"
           $file = "Interview-Copilot-Setup-$version-x64.exe"
-          $installer = Get-Item -LiteralPath "release/$file" -ErrorAction Stop
-          $portable = Get-Item -LiteralPath "release/portable/$file" -ErrorAction Stop
+          $path = Join-Path release $file
+          $savedInstaller = Join-Path $env:RUNNER_TEMP $file
+          Move-Item -LiteralPath $path -Destination $savedInstaller -ErrorAction Stop
+
+          npm run package:portable -- --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $installer = Get-Item -LiteralPath $savedInstaller -ErrorAction Stop
+          $portable = Get-Item -LiteralPath $path -ErrorAction Stop
           if (!$installer.Length -or !$portable.Length -or
               (Get-FileHash $installer.FullName).Hash -eq (Get-FileHash $portable.FullName).Hash) {
             throw 'Expected two distinct, non-empty Windows binaries.'
           }
-          Move-Item -LiteralPath $portable.FullName -Destination "release/Interview-Copilot-Portable-$version-x64.exe"
+          Move-Item -LiteralPath $portable.FullName -Destination "release/Interview-Copilot-Portable-$version-x64.exe" -ErrorAction Stop
+          Move-Item -LiteralPath $installer.FullName -Destination $path -ErrorAction Stop
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
