@@ -129,7 +129,13 @@ export function App() {
     }
   }
   const [useContext, setUseContext] = useState(true);
-  const [history, setHistory] = useState<SessionRecord[]>([]);
+  const historyScope = state?.gatewaySession?.loggedIn
+    ? JSON.stringify([state.gatewaySession.gatewayUrl, state.gatewaySession.email, state.gatewaySession.installationId])
+    : null;
+  const [historyResult, setHistory] = useState<{ scope: string | null; rows: SessionRecord[]; nextCursor?: string | null }>();
+  const [historyPageLoading, setHistoryPageLoading] = useState(false);
+  const [historyPageError, setHistoryPageError] = useState(false);
+  const history = historyResult && historyResult.scope === historyScope ? historyResult.rows : [];
   const [chosenHistory, setChosenHistory] = useState<string>();
   const audio = useRef<AudioCapture | null>(null);
   const startRef = useRef<(() => Promise<void>) | null>(null);
@@ -295,11 +301,35 @@ export function App() {
     reducedMotion,
     state?.settings.appearance.reduceMotion,
   ]);
-  const refreshHistory = useCallback(() => {
-    void send<SessionRecord[]>({ type: "history" }).then((rows) =>
-      setHistory(rows ?? []),
-    );
-  }, [send]);
+  const historyGeneration = useRef(0);
+  const activeHistoryScope = useRef(historyScope);
+  activeHistoryScope.current = historyScope;
+  const requestHistoryPage = useCallback(async (cursor?: string) => {
+    const generation = ++historyGeneration.current;
+    setHistoryPageLoading(true);
+    setHistoryPageError(false);
+    const result = historyScope
+      ? await send<{ rows: SessionRecord[]; nextCursor: string | null }>({ type: "historyPage", value: { cursor } })
+      : undefined;
+    if (historyGeneration.current !== generation || activeHistoryScope.current !== historyScope) return;
+    if (result) {
+      setHistory((previous) => ({
+        scope: historyScope, nextCursor: result.nextCursor,
+        rows: cursor && previous?.scope === historyScope ? [...previous.rows, ...result.rows] : result.rows,
+      }));
+    } else if (!cursor) {
+      const rows = await send<SessionRecord[]>({ type: "history" });
+      if (historyGeneration.current !== generation || activeHistoryScope.current !== historyScope) return;
+      setHistory({ scope: historyScope, rows: rows ?? [] });
+    } else {
+      setHistoryPageError(true);
+    }
+    setHistoryPageLoading(false);
+  }, [send, historyScope]);
+  const refreshHistory = useCallback(() => { void requestHistoryPage(); }, [requestHistoryPage]);
+  useEffect(() => {
+    setChosenHistory(undefined);
+  }, [historyScope]);
   useEffect(() => {
     if (page === "History" || page === "Overview") refreshHistory();
   }, [page, refreshHistory]);
@@ -1440,11 +1470,18 @@ export function App() {
         </div>
         {page === "Usage" && state.gatewaySession && (
           <ErrorBoundary fallbackTitle="Usage unavailable">
-            <UsagePanel key={state.gatewaySession.installationId ?? state.gatewaySession.email} session={state.gatewaySession} />
+            <UsagePanel key={JSON.stringify([state.gatewaySession.gatewayUrl, state.gatewaySession.email, state.gatewaySession.installationId])} session={state.gatewaySession} />
           </ErrorBoundary>
         )}
         {page === "History" && (
-          <ErrorBoundary fallbackTitle="History unavailable">
+          <ErrorBoundary key={historyScope ?? "logged-out"} fallbackTitle="History unavailable">
+          <p className="muted">History shows sessions saved to your current account. Older sessions without an account remain on this device but are not shown here.</p>
+          {historyPageError && <p role="alert">Could not load older sessions.</p>}
+          {historyResult?.scope === historyScope && historyResult?.nextCursor && (
+            <button type="button" disabled={historyPageLoading} onClick={() => void requestHistoryPage(historyResult.nextCursor ?? undefined)}>
+              {historyPageLoading ? "Loading history" : "Load older sessions"}
+            </button>
+          )}
             <HistoryPage
             history={history}
             chosenHistory={chosenHistory}

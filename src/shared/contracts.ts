@@ -209,6 +209,7 @@ export type QuestionState =
   | "GENERATING_ANSWER"
   | "ANSWER_READY"
   | "ERROR";
+export type LocalHistoryPage = { rows: SessionRecord[]; nextCursor: string | null };
 export type SessionRecord = {
   id: string;
   started: number;
@@ -248,6 +249,11 @@ export const accountUsageSchemas = {
       service: z.string(), label: z.string(), requests_today: z.number(), requests_window: z.number(),
       requests_last_hour: z.number(), observed_tokens: z.number(), estimated_tokens: z.number(),
       succeeded: z.number(), failed: z.number(), last_used: z.string().nullish(),
+      today_succeeded: z.number().optional(),
+      today_failed: z.number().optional(),
+      today_cancelled: z.number().optional(),
+      today_observed_tokens: z.number().optional(),
+      today_estimated_tokens: z.number().optional(),
       hourly_limit: z.object({ min_requests: z.number() }).nullish(),
     })),
   }),
@@ -266,6 +272,14 @@ export type GatewayUsageSummary = {
   observed: GatewayUsageBucket;
   estimated: GatewayUsageBucket;
   missing: { event_count: number };
+  request_count?: number;
+  attempt_count?: number;
+  request_outcomes?: {
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    unresolved: number;
+  };
 };
 export type GatewayUsageEvent = {
   event_id: string;
@@ -358,6 +372,7 @@ export type Command =
   | { type: "sources" }
   | { type: "selectSource"; value: string }
   | { type: "history" }
+  | { type: "historyPage"; value?: { cursor?: string } }
   | {
       type: "updateSession";
       value: { id: string; title?: string; notes?: string; tags?: string[] };

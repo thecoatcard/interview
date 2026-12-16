@@ -57,6 +57,14 @@ export interface GatewayUsageSummary {
   observed: GatewayUsageBucket;
   estimated: GatewayUsageBucket;
   missing: { event_count: number };
+  request_count?: number;
+  attempt_count?: number;
+  request_outcomes?: {
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    unresolved: number;
+  };
 }
 
 export interface GatewayUsageEvent {

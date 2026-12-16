@@ -33,18 +33,23 @@ export function UsagePanel({ session }: { session: GatewaySessionStatus }) {
   const [period, setPeriod] = useState<"today" | "month">("today");
   const [summary, setSummary] = useState<GatewayUsageSummary>();
   const [events, setEvents] = useState<GatewayUsageEvent[]>();
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
+    setPageError("");
+    setCursor(null);
     const api = window.copilot.gateway;
     const to = new Date();
     const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
     const failed = await Promise.all([
       loadSection(() => api.usageSummary({ from: from.toISOString(), to: to.toISOString() }), setSummary, "Interview totals"),
-      loadSection(() => api.usageEvents({ limit: 20 }), (value) => setEvents(value.events), "Recent requests"),
+      loadSection(() => api.usageEvents({ limit: 20 }), (value) => { setEvents(value.events); setCursor(value.next_cursor ?? null); }, "Recent requests"),
       loadSection(() => api.accountUsage(), setDashboard, "Account statistics"),
     ]);
     const missing = failed.filter(Boolean);
@@ -55,6 +60,22 @@ export function UsagePanel({ session }: { session: GatewaySessionStatus }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadMore = async () => {
+    if (!cursor || loading || pageLoading) return;
+    setPageLoading(true);
+    setPageError("");
+    const failed = await loadSection(
+      () => window.copilot.gateway.usageEvents({ limit: 20, cursor }),
+      (value) => {
+        setEvents((previous) => [...(previous ?? []), ...value.events]);
+        setCursor(value.next_cursor === cursor ? null : value.next_cursor ?? null);
+      },
+      "Could not load more recent requests.",
+    );
+    setPageError(failed);
+    setPageLoading(false);
+  };
 
   const observed = summary ? tokens(summary.observed) : undefined;
   const { account, quota, breakdown, activity } = dashboard ?? {};
@@ -72,7 +93,7 @@ export function UsagePanel({ session }: { session: GatewaySessionStatus }) {
           {privileged ? (session.role === "owner" ? "Owner" : "Administrator") : [session.plan, session.role].filter(Boolean).join(" · ") || "Signed in"}
         </p>
         <div className="row">
-          <button type="button" disabled={loading} onClick={() => void load()}>
+          <button type="button" disabled={loading || pageLoading} onClick={() => void load()}>
             Refresh usage
           </button>
           <button
@@ -119,7 +140,9 @@ export function UsagePanel({ session }: { session: GatewaySessionStatus }) {
               <progress aria-label={`${service.label} request share`} max={100} value={share} />
               <small>Last hour: {fmt(service.requests_last_hour)} requests{service.hourly_limit && ` · Hourly limit from ${fmt(service.hourly_limit.min_requests)}`}</small>
               <small>{breakdown.days} days: {fmt(service.observed_tokens)} observed tokens · {fmt(service.estimated_tokens)} estimated</small>
-              <small>{fmt(service.succeeded)} succeeded · {fmt(service.failed)} failed</small>
+              {period === "today" && (service.today_succeeded == null || service.today_failed == null)
+                ? <small>Last 24 hours: outcomes unavailable</small>
+                : <small>{fmt(period === "today" ? service.today_succeeded : service.succeeded)} succeeded · {fmt(period === "today" ? service.today_failed : service.failed)} failed</small>}
             </article>;
           })}
         </div>
@@ -130,8 +153,26 @@ export function UsagePanel({ session }: { session: GatewaySessionStatus }) {
         <section className="card" aria-label="Usage summary">
           <h2>Interview Copilot usage</h2>
           <div className="stats-grid">
+            {summary.request_count != null && (
+              <div className="stat">
+                <span>Requests</span>
+                <strong>{fmt(summary.request_count)}</strong>
+                {summary.request_outcomes && (
+                  <span>{fmt(summary.request_outcomes.succeeded)} succeeded,{" "}
+                    {fmt(summary.request_outcomes.failed)} failed,{" "}
+                    {fmt(summary.request_outcomes.cancelled)} cancelled,{" "}
+                    {fmt(summary.request_outcomes.unresolved)} unresolved</span>
+                )}
+              </div>
+            )}
+            {summary.attempt_count != null && (
+              <div className="stat">
+                <span>Provider attempts</span>
+                <strong>{fmt(summary.attempt_count)}</strong>
+              </div>
+            )}
             <div className="stat">
-              <span>Observed events</span>
+              <span>Attempts with observed usage</span>
               <strong>{fmt(summary.observed.event_count)}</strong>
               <span>
                 {fmt(summary.estimated.event_count)} estimated,{" "}
@@ -179,6 +220,10 @@ export function UsagePanel({ session }: { session: GatewaySessionStatus }) {
             </tbody>
           </table>
         )}
+        {pageError && <p role="alert">{pageError}</p>}
+        {cursor && <button type="button" disabled={loading || pageLoading} onClick={() => void loadMore()}>
+          {pageLoading ? "Loading requests…" : "Load more requests"}
+        </button>}
       </section>
     </div>
   );

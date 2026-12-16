@@ -183,11 +183,13 @@ export class Controller {
   };
   private detector = new QuestionDetector();
   private record?: SessionRecord;
+  private recordOwner: string | null = null;
+  private historyOwner: string | null = null;
   private memory: ConversationMemory;
   private sequence = -1;
   private pendingQuestions: string[] = [];
   readonly service: GeminiTextService;
-  readonly knowledge: AgentKnowledge;
+  knowledge: AgentKnowledge;
   readonly agentModel: AgentModel;
   readonly reviewer: GroundingReviewer;
   readonly tools: AgentDispatcher;
@@ -252,7 +254,7 @@ export class Controller {
       ...store.get<Record<string, unknown>>("settings"),
       ...(this.gateway && { textModel: defaults.textModel, liveModel: defaults.liveModel }),
     });
-    this.memory = new ConversationMemory(store, settings.retainHistory);
+    this.memory = new ConversationMemory(this.gateway ? this.scopedContextStore(null) : store, settings.retainHistory);
     const remembered = this.memory.snapshot().exchanges.at(-1);
     if (remembered?.answer?.codeVerification?.status === "pending") {
       remembered.answer = {
@@ -301,7 +303,7 @@ export class Controller {
     // The gateway picks the model, so there is no client-side model fallback notice.
     this.service = new GeminiTextService(key, request, undefined, this.gateway);
     this.knowledge = new AgentKnowledge(
-      store,
+      this.gateway ? this.scopedContextStore(null) : store,
       () => this.state.settings.retainHistory,
       () => this.emit(),
     );
@@ -364,11 +366,40 @@ export class Controller {
       if (ok) void this.prepareAnswers();
     });
   }
+  private scopedContextStore(owner: string | null) {
+    const key = (name: string) => `account-history:${owner}:${name}`;
+    return {
+      get: <T>(name: string): T | undefined => owner ? this.store.get<T>(key(name)) : undefined,
+      set: (name: string, value: unknown) => { if (owner) this.store.set(key(name), value); },
+      remove: (name: string) => { if (owner) this.store.remove(key(name)); },
+    };
+  }
   syncSession() {
     if (!this.signIn) return;
     this.state.gatewaySession = this.signIn.snapshot();
     this.state.hasKey = this.signIn.isSignedIn();
-    if (!this.state.hasKey) this.cancelForSignOut();
+    const session = this.state.gatewaySession;
+    const owner = this.state.hasKey && session.email && session.gatewayUrl
+      ? JSON.stringify([session.gatewayUrl, session.email.trim().toLowerCase()]) : null;
+    if (owner !== this.historyOwner) {
+      this.cancelForSignOut();
+      this.historyOwner = owner;
+      this.record = undefined;
+      this.recordOwner = null;
+      this.previousFloating = null;
+      this.pendingQuestions = [];
+      this.preparedAnswers.clear();
+      const store = this.scopedContextStore(owner);
+      // Clear active state against a detached store; do not delete either account's persisted history.
+      this.memory = new ConversationMemory(this.scopedContextStore(null), false);
+      this.clearContext();
+      this.memory = new ConversationMemory(store, this.state.settings.retainHistory);
+      this.syncMemory();
+      this.state.floatingHistory = [];
+      this.state.liveOutputText = "";
+      this.knowledge = new AgentKnowledge(store, () => this.state.settings.retainHistory, () => this.emit());
+      this.state.agent = this.knowledge.state;
+    } else if (!this.state.hasKey) this.cancelForSignOut();
     // After sign-in the next call is close, so make sure the backend is awake.
     if (this.state.hasKey && !this.wasSignedIn) this.warmGateway();
     this.wasSignedIn = this.state.hasKey;
@@ -578,6 +609,7 @@ export class Controller {
     this.sequence = -1;
     this.detector.reset();
     const id = randomUUID();
+    this.recordOwner = this.historyOwner;
     this.record = {
       id,
       started: Date.now(),
@@ -702,7 +734,7 @@ export class Controller {
             ? `${firstSnippet.slice(0, 47)}…`
             : firstSnippet;
       }
-      this.store.saveSession(this.record);
+      if (!this.signIn || this.recordOwner) this.store.saveSession(this.record, this.recordOwner);
     }
     this.record = undefined;
     Object.assign(this.state, {
@@ -1698,7 +1730,7 @@ export class Controller {
           }`;
         }
         this.record.answers.push(answer);
-        this.store.saveSession(this.record);
+        if (!this.signIn || this.recordOwner) this.store.saveSession(this.record, this.recordOwner);
       }
       this.timing("answer-ready", started);
       if (backgroundCode) this.startCodeChecks(answer, rememberedId);
@@ -1781,7 +1813,7 @@ export class Controller {
       const index = this.record.answers.indexOf(job.answer);
       if (index >= 0) {
         this.record.answers[index] = updated;
-        this.store.saveSession(this.record);
+        if (!this.signIn || this.recordOwner) this.store.saveSession(this.record, this.recordOwner);
       }
     }
     this.emit();
@@ -2560,7 +2592,13 @@ export class Controller {
       case "audio":
         return this.audio(command.value);
       case "history":
-        return this.store.history();
+        return this.signIn && !this.historyOwner ? [] : this.store.history(this.historyOwner);
+      case "historyPage": {
+        const cursor = z.string().max(1024).optional().parse(command.value?.cursor);
+        const installation = this.state.gatewaySession?.installationId;
+        if (!this.historyOwner || !installation || !this.signIn?.isSignedIn()) return { rows: [], nextCursor: null };
+        return this.store.historyPage(this.historyOwner, installation, cursor);
+      }
       case "updateSession": {
         const payload = z
           .object({
@@ -2570,7 +2608,8 @@ export class Controller {
             tags: z.array(z.string().max(50)).max(20).optional(),
           })
           .parse(command.value);
-        this.store.updateSession?.(payload);
+        if (this.signIn && !this.historyOwner) break;
+        this.store.updateSession?.(payload, this.historyOwner);
         if (this.record?.id === payload.id) {
           if (payload.title !== undefined) this.record.title = payload.title;
           if (payload.notes !== undefined) this.record.notes = payload.notes;
@@ -2581,7 +2620,8 @@ export class Controller {
       case "deleteSession":
         {
           const id = z.string().uuid().parse(command.value);
-          this.store.deleteSession(id);
+          if (this.signIn && !this.historyOwner) break;
+          this.store.deleteSession(id, this.historyOwner);
           if (
             this.memory
               .snapshot()
@@ -2595,7 +2635,8 @@ export class Controller {
         }
         break;
       case "clearHistory":
-        this.store.deleteSession();
+        if (this.signIn && !this.historyOwner) break;
+        this.store.deleteSession(undefined, this.historyOwner);
         this.clearContext();
         this.knowledge.clearNotes();
         if (this.record) {

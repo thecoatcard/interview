@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import initSqlJs, { type Database } from "sql.js";
 import {
   existsSync,
@@ -9,10 +10,11 @@ import {
   rmSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import type { SessionRecord } from "../shared/contracts";
+import type { SessionRecord, LocalHistoryPage } from "../shared/contracts";
 
 export class LocalStore {
   private closed = false;
+  private readonly cursorSecret = randomBytes(32);
   private inTransaction = false;
 
   private constructor(
@@ -52,6 +54,15 @@ export class LocalStore {
         `);
       }
 
+      if (currentVersion < 2) {
+        instance.run(`
+          BEGIN;
+          ALTER TABLE sessions ADD COLUMN owner TEXT DEFAULT NULL;
+          CREATE INDEX IF NOT EXISTS idx_sessions_owner_started ON sessions(owner, started DESC, id DESC);
+          PRAGMA user_version = 2;
+          COMMIT;
+        `);
+      }
       return instance;
     };
 
@@ -138,25 +149,27 @@ export class LocalStore {
     this.flush();
   }
 
-  saveSession(session: SessionRecord) {
+  saveSession(session: SessionRecord, owner: string | null = null) {
     if (this.closed) return;
     const started =
       typeof session.started === "number" && !isNaN(session.started)
         ? session.started
         : Date.now();
-    this.db.run("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)", [
+    this.db.run("INSERT INTO sessions (id, started, data, owner) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET started=excluded.started, data=excluded.data WHERE sessions.owner IS excluded.owner", [
       String(session.id),
       started,
       JSON.stringify(session),
+      owner,
     ]);
     this.flush();
   }
 
-  history(): SessionRecord[] {
+  history(owner: string | null = null): SessionRecord[] {
     if (this.closed) return [];
     const stmt = this.db.prepare(
-      "SELECT data FROM sessions ORDER BY started DESC LIMIT 200",
+      "SELECT data FROM sessions WHERE owner IS ? ORDER BY started DESC, id DESC LIMIT 200",
     );
+    stmt.bind([owner]);
     const rows: SessionRecord[] = [];
     try {
       while (stmt.step()) {
@@ -173,16 +186,53 @@ export class LocalStore {
     return rows;
   }
 
+  historyPage(owner: string, sessionScope: string, cursor?: string): LocalHistoryPage {
+    if (this.closed) return { rows: [], nextCursor: null };
+    const sign = (data: string) => createHmac("sha256", this.cursorSecret)
+      .update(JSON.stringify([owner, sessionScope, data])).digest();
+    let before: [number, string] | undefined;
+    if (cursor) {
+      const pieces = cursor.split(".");
+      if (pieces.length !== 2 || !pieces.every(part => /^[A-Za-z0-9_-]+$/.test(part))) throw new Error("Invalid history cursor");
+      const [encoded, signature] = pieces;
+      const mac = Buffer.from(signature, "base64url");
+      const expected = sign(encoded);
+      if (mac.length !== expected.length || !timingSafeEqual(mac, expected)) throw new Error("Invalid history cursor");
+      const value = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+      if (!Array.isArray(value) || value.length !== 2 || !Number.isFinite(value[0]) || typeof value[1] !== "string") throw new Error("Invalid history cursor");
+      before = [value[0], value[1]];
+    }
+    const stmt = this.db.prepare(`SELECT id, started, data FROM sessions WHERE owner = ?
+      ${before ? "AND (started < ? OR (started = ? AND id < ?))" : ""}
+      ORDER BY started DESC, id DESC LIMIT 201`);
+    stmt.bind(before ? [owner, before[0], before[0], before[1]] : [owner]);
+    const rows: SessionRecord[] = [];
+    let last: [number, string] | undefined;
+    let remaining = false;
+    try {
+      let count = 0;
+      while (stmt.step()) {
+        if (++count > 200) { remaining = true; break; }
+        const entry = stmt.getAsObject();
+        last = [Number(entry.started), String(entry.id)];
+        try { rows.push(JSON.parse(String(entry.data)) as SessionRecord); }
+        catch { /* Corrupt saved rows are skipped without breaking cursor progress. */ }
+      }
+    } finally { stmt.free(); }
+    if (!remaining || !last) return { rows, nextCursor: null };
+    const data = Buffer.from(JSON.stringify(last)).toString("base64url");
+    return { rows, nextCursor: data + "." + sign(data).toString("base64url") };
+  }
   updateSession(update: {
     id: string;
     title?: string;
     notes?: string;
     tags?: string[];
-  }): boolean {
+  }, owner: string | null = null): boolean {
     if (this.closed) return false;
-    const stmt = this.db.prepare("SELECT data FROM sessions WHERE id=?");
+    const stmt = this.db.prepare("SELECT data FROM sessions WHERE id=? AND owner IS ?");
     try {
-      stmt.bind([String(update.id)]);
+      stmt.bind([String(update.id), owner]);
       if (!stmt.step()) return false;
       let session: SessionRecord;
       try {
@@ -195,17 +245,17 @@ export class LocalStore {
       if (update.title !== undefined) session.title = update.title;
       if (update.notes !== undefined) session.notes = update.notes;
       if (update.tags !== undefined) session.tags = update.tags;
-      this.saveSession(session);
+      this.saveSession(session, owner);
       return true;
     } finally {
       stmt.free();
     }
   }
 
-  deleteSession(id?: string) {
+  deleteSession(id?: string, owner: string | null = null) {
     if (this.closed) return;
-    if (id) this.db.run("DELETE FROM sessions WHERE id=?", [String(id)]);
-    else this.db.run("DELETE FROM sessions");
+    if (id) this.db.run("DELETE FROM sessions WHERE id=? AND owner IS ?", [String(id), owner]);
+    else this.db.run("DELETE FROM sessions WHERE owner IS ?", [owner]);
     this.db.run("VACUUM;");
     this.flush();
   }

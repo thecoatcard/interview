@@ -102,3 +102,57 @@ it("supports atomic transactions with rollback on failure", async () => {
       rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("isolates account history and never claims, mutates or deletes unowned rows through an account", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "copilot-owner-test-"));
+  try {
+    const path = join(dir, "scoped.db");
+    const wasm = resolve("node_modules/sql.js/dist/sql-wasm.wasm");
+    let store = await LocalStore.open(path, wasm);
+    const record = (id: string) => ({ id, started: 100, ended: null, answers: [], transcripts: [] });
+    store.saveSession(record("unowned"));
+    store.saveSession(record("a-only"), "A");
+    store.saveSession(record("b-only"), "B");
+    store.saveSession({ ...record("unowned"), title: "attempted replacement" }, "A");
+    expect(store.updateSession({ id: "b-only", title: "wrong" }, "A")).toBe(false);
+    store.deleteSession("b-only", "A");
+    expect(store.history("A").map(row => row.id)).toEqual(["a-only"]);
+    expect(store.history("B").map(row => row.id)).toEqual(["b-only"]);
+    store.deleteSession(undefined, "A");
+    store.close();
+    store = await LocalStore.open(path, wasm);
+    expect(store.history("A")).toEqual([]);
+    expect(store.history("B")).toEqual([record("b-only")]);
+    expect(store.history()).toEqual([record("unowned")]);
+    store.close();
+  } finally {
+    if (resolve(dir).startsWith(resolve(tmpdir()))) rmSync(dir, { recursive: true, force: true });
+  }
+});
+it("pages past 200 with stable ties and rejects reuse across accounts or installations", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "copilot-pagination-test-"));
+  try {
+    const store = await LocalStore.open(join(dir, "page.db"), resolve("node_modules/sql.js/dist/sql-wasm.wasm"));
+    store.transaction(() => {
+      for (let i = 0; i < 405; i++) store.saveSession({
+        id: String(i).padStart(3, "0"), started: 10, ended: null, answers: [], transcripts: [],
+      }, "A");
+      store.saveSession({ id: "other", started: 10, ended: null, answers: [], transcripts: [] }, "B");
+    });
+    const first = store.historyPage("A", "install-a");
+    expect(first.rows).toHaveLength(200);
+    expect(first.nextCursor).toBeTruthy();
+    expect(() => store.historyPage("B", "install-a", first.nextCursor!)).toThrow("Invalid history cursor");
+    expect(() => store.historyPage("A", "install-b", first.nextCursor!)).toThrow("Invalid history cursor");
+    expect(() => store.historyPage("A", "install-a", first.nextCursor! + "_")).toThrow("Invalid history cursor");
+    const second = store.historyPage("A", "install-a", first.nextCursor!);
+    const third = store.historyPage("A", "install-a", second.nextCursor!);
+    expect(third.nextCursor).toBeNull();
+    expect(first.rows.concat(second.rows, third.rows).map(row => row.id)).toEqual(
+      Array.from({ length: 405 }, (_, index) => String(404 - index).padStart(3, "0")),
+    );
+    store.close();
+  } finally {
+    if (resolve(dir).startsWith(resolve(tmpdir()))) rmSync(dir, { recursive: true, force: true });
+  }
+});
